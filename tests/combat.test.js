@@ -278,15 +278,15 @@ test("special damage preserves separate dice and damage steps, and can bypass ar
     expect(S.advance(fight)).toMatchObject({ packets: [2], bypass: true, after: 18 });
 });
 
-test("encounter damage without a single printed value can be entered as separate hits", () => {
+test("Itzcuantli deals two hits with armour subtracted from each", () => {
     const enemy = encounters.find(enemy => enemy.book === 2 && enemy.entry === 310);
     const fight = run("HEART SEEKER", enemy);
     fight.hero.armour = 2;
     S.advance(fight);
     S.advance(fight);
     S.defend(fight, "take");
-    expect(S.enemyDamageSpec(fight).type).toBe("manual");
-    expect(S.resolveSpecialEnemyDamage(fight, [5, 4], false))
+    expect(S.enemyDamageSpec(fight)).toMatchObject({ type: "fixed", amounts: [5, 4] });
+    expect(S.advance(fight))
         .toMatchObject({ packets: [5, 4], armour: 2, before: 20, after: 15 });
 });
 
@@ -416,4 +416,103 @@ test("ending combat restores its starting conditions and undo restores defeat", 
     expect(history.present.hero.stamina).toBe(10);
     expect(S.undo(history).present.hero.health).toBe(0);
     expect(S.undo(history).present.hero.stamina).toBe(3);
+});
+
+test("clearing an active fight is undoable across a saved timeline", () => {
+    const hero = S.createHero();
+    const initial = S.start(hero, madMan, [null, null], []);
+    const started = S.transition(S.timeline(null), "Start combat", state => Object.assign(state, initial));
+    const inProgress = S.transition(started, "Take damage", state => S.damage(state, "hero", 5, true));
+    const cleared = JSON.parse(JSON.stringify(S.clearCombat(inProgress)));
+    expect(cleared.present).toBeNull();
+    const restored = S.restoreClearedCombat(cleared, hero);
+    expect(restored.present).toEqual(inProgress.present);
+    expect(S.redo(restored).present).toBeNull();
+    hero.inventory.push({ name: "New item", uses: 1 });
+    const afterGearEdit = S.restoreClearedCombat(cleared, hero);
+    expect(afterGearEdit.present.supplies.inventory).toEqual(hero.inventory);
+    expect(afterGearEdit.present.hero.health).toBe(15);
+});
+
+test("restart resets combat progress and keeps spent supplies and attachment", () => {
+    const hero = S.createHero();
+    hero.health = 13;
+    hero.inventory.push({ name: "Herb", uses: 1 });
+    const initial = S.start(hero, madMan, [null, null], []);
+    const started = S.transition(S.timeline(null), "Start combat", state => Object.assign(state, initial));
+    expect(S.restartCombat(started, hero).present.phase).toBe("roundStart");
+    let history = S.transition(started, "Advance fight", state => {
+        Object.assign(state, { round: 2, phase: "defend", retries: 2, attachment: 1 });
+        S.damage(state, "hero", 5, true);
+        S.damage(state, "enemy", 3, true);
+        S.useSupply(state, "inventory", 0);
+    });
+    hero.inventory = [];
+    hero.attachment = 1;
+    const restarted = S.restartCombat(history, hero);
+    expect(restarted.present).toMatchObject({ round: 1, phase: "roundStart", retries: 2, attachment: 1 });
+    expect(restarted.present.hero.health).toBe(13);
+    expect(restarted.present.enemy.health).toBe(madMan.health);
+    expect(restarted.present.supplies.inventory).toEqual([]);
+    expect(restarted.present.supplyUsed).toEqual({});
+    expect(S.combatSteps(restarted, true).map(step => step.label)).toEqual(["Restart combat"]);
+    expect(S.undo(restarted).present).toEqual(history.present);
+    expect(S.restartCombat(history, hero, true).present.retries).toBe(3);
+});
+
+test("talisman transfers preserve custom properties and change equipped health only", () => {
+    const hero = S.createHero();
+    const charm = { name: "Custom charm", health: 3, uses: 2, barter: 4, notes: "Inscribed",
+        traits: [{ name: "Critical Strike" }], augments: ["Whispering Knot"] };
+    hero.talismans.push(charm);
+    expect(S.start(hero, madMan, [null, null], []).hero.health).toBe(23);
+    S.moveTalisman(hero, "talismans", 0, talismans);
+    expect(hero.talismans).toEqual([]);
+    expect(hero.inventory).toEqual([{ ...charm, gearType: "talisman" }]);
+    expect(S.start(hero, madMan, [null, null], []).hero.health).toBe(20);
+    S.moveTalisman(hero, "inventory", 0, talismans);
+    expect(hero.inventory).toEqual([]);
+    expect(hero.talismans).toEqual([{ ...charm, gearType: "talisman" }]);
+    expect(S.start(hero, madMan, [null, null], []).hero.health).toBe(23);
+});
+
+test("talisman transfer respects inventory capacity, both slots and legacy records", () => {
+    const hero = S.createHero();
+    const actual = talismans[0];
+    const legacy = { id: actual.id, name: actual.name };
+    const older = { name: actual.name };
+    const unrelated = { name: "Healing Poultice", uses: 3 };
+    hero.inventory.push(legacy, older, unrelated);
+    S.moveTalisman(hero, "inventory", 0, talismans);
+    S.moveTalisman(hero, "inventory", 0, talismans);
+    expect(hero.talismans).toHaveLength(2);
+    expect(hero.inventory).toEqual([unrelated]);
+    expect(() => S.moveTalisman(hero, "inventory", 0, talismans)).toThrow("Choose a talisman");
+    hero.inventory.push(legacy);
+    expect(() => S.moveTalisman(hero, "inventory", 1, talismans)).toThrow("slots are full");
+    hero.inventory.push(...Array.from({ length: 10 }, () => ({ ...unrelated })));
+    expect(() => S.moveTalisman(hero, "talismans", 0, talismans)).toThrow("inventory is full");
+    expect(hero.inventory).toHaveLength(12);
+    expect(hero.talismans).toHaveLength(2);
+});
+
+test("picker removes exact mechanical duplicates and keeps different uses, traits and destinations", () => {
+    const common = { id: "a", book: 1, entry: 4, page: 30, name: "Charm", uses: 2, traits: [{ name: "Reroll", cost: 1 }] };
+    const repeated = { ...common, id: "b", book: 2, entry: 7, page: 21, traits: [{ cost: 1, name: "Reroll" }] };
+    const three = { ...common, uses: 3 };
+    const differentTrait = { ...common, traits: [{ name: "Reroll", cost: 2 }] };
+    const choices = [common, repeated, three, differentTrait];
+    expect(S.uniqueOptions(choices)).toEqual([common, three, differentTrait]);
+    expect(S.uniqueOptions(choices, { location: true })).toEqual(choices);
+    const first = { ...common, actions: [{ name: "Example", dice: "1d6" }] };
+    const second = { ...repeated, actions: first.actions };
+    const definitions = [
+        { name: "Example", book: 1, page: 30, cost: "1 stamina", text: "First rules" },
+        { name: "Example", book: 2, page: 21, cost: "2 stamina", text: "Second rules" }
+    ];
+    expect(S.uniqueOptions([first, second], { definitions })).toEqual([first, second]);
+    const versions = [{ name: "Example", cost: "1 stamina", text: "First rules", book: 1 },
+        { name: "Example", cost: "1 stamina", text: "First rules", book: 2 },
+        { name: "Example", cost: "2 stamina", text: "Second rules", book: 2 }];
+    expect(S.uniqueOptions(versions)).toEqual([versions[0], versions[2]]);
 });

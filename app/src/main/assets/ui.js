@@ -50,13 +50,51 @@
 
     function heroChange(change) {
         update(data => {
+            const previous = data.hero;
             data.hero = S.copy(data.hero);
             change(data.hero);
+            const keys = ["inventory", "codices", "stash", "talismans"];
+            if (data.fight?.present?.supplies && keys.some(key =>
+                JSON.stringify(previous[key] ?? []) !== JSON.stringify(data.hero[key] ?? []))) {
+                if (keys.some(key => !data.fight.present.supplies[key])) {
+                    const present = S.copy(data.fight.present);
+                    for (const key of keys) present.supplies[key] ??= S.copy(previous[key] ?? []);
+                    data.fight = { ...data.fight, present };
+                }
+                data.fight = S.transition(data.fight, "Update carried supplies or stash", state => {
+                    for (const key of keys) state.supplies[key] = S.copy(data.hero[key] ?? []);
+                });
+            }
+            if (data.fight?.present && previous.attachment !== data.hero.attachment) {
+                data.fight = S.transition(data.fight, "Update attachment", state => { state.attachment = data.hero.attachment; });
+            }
         });
     }
 
     function step(label, change, settle = S.advanceRoutineSteps) {
-        update(data => { data.fight = settle(S.transition(data.fight, label, change)); });
+        update(data => setFight(data, settle(S.transition(data.fight, label, change))));
+    }
+
+    function setFight(data, fight) {
+        const before = data.fight?.present?.supplies;
+        const after = fight.present?.supplies;
+        const attachment = fight.present?.attachment;
+        if (attachment != null && data.fight?.present?.attachment !== attachment) {
+            data.hero = { ...data.hero, attachment };
+        }
+        if (after) {
+            for (const key of ["inventory", "codices", "stash", "talismans"]) {
+                if (!after[key]) continue;
+                if (JSON.stringify(before?.[key] ?? data.hero[key]) !== JSON.stringify(after[key])) {
+                    if (before && JSON.stringify(before[key]) !== JSON.stringify(data.hero[key]) &&
+                        JSON.stringify(after[key]) !== JSON.stringify(data.hero[key])) {
+                        throw Error("Gear was edited after this combat step. Restore the prior gear before undoing or redoing the step.");
+                    }
+                    data.hero = { ...data.hero, [key]: S.copy(after[key]) };
+                }
+            }
+        }
+        data.fight = fight;
     }
 
     function node(tag, text, className) {
@@ -140,7 +178,7 @@
         return form;
     }
 
-    function modal(title, build) {
+    function modal(title, build, { dismissLabel = "Close", focusDismiss = false } = {}) {
         const dialog = node("dialog");
         const heading = node("h3", title);
         heading.id = "dialog-title-" + ++controlId;
@@ -150,7 +188,9 @@
         message.hidden = true;
         const content = group("stack", heading, message);
         const close = () => dialog.close();
-        content.append(...build(close), action("Close", close));
+        const dismiss = action(dismissLabel, close);
+        dismiss.autofocus = focusDismiss;
+        content.append(...build(close), dismiss);
         dialog.append(content);
         dialog.addEventListener("close", () => dialog.remove());
         document.body.append(dialog);
@@ -176,7 +216,7 @@
         const attrs = ["might", "agility", "will"].map(key => [key, number(key, hero[key], 1, 6)]);
         const conditions = ["health", "stamina", "spirit"].map(key => {
             const max = "max" + key[0].toUpperCase() + key.slice(1);
-            return [key, max, number(key === "health" ? "Health before talismans" : key, hero[key]),
+            return [key, max, number(key === "health" ? "Current health" : key, hero[key]),
                 number("Max " + key, hero[max], 1)];
         });
         const talentList = ["Athletics", "Celestial Lore", "Cosmic Wisdom", "Dual Wielding", "Forager",
@@ -268,7 +308,8 @@
     function armourPanel(hero) {
         const item = hero.armourItem;
         return section("Equipped armour",
-            node("p", (hero.armourName || "No armour equipped") + " · " + hero.armour + " armour"),
+            node("p", (hero.armourName || "No armour equipped") + " · " + hero.armour + " armour" +
+                (item?.health ? " · +" + item.health + " HP" : "")),
             group("row", ...S.gearTraits(item).map(trait => abilityLink(trait.name, item)),
                 action(hero.armourName ? "Modify" : "Equip armour", modifyArmour)));
     }
@@ -279,6 +320,7 @@
         modal("Modify armour", close => {
             const name = field("Name", hero.armourName);
             const armour = number("Body armour rating", hero.armour);
+            const health = number("Health bonus", item.health ?? 0);
             const barter = number("Barter value", item.barter ?? 0);
             const notes = textArea("Notes", item.notes);
             const traits = traitEditor(item);
@@ -286,13 +328,14 @@
                 item = selected;
                 name.input.value = item.name;
                 armour.input.value = item.armour;
+                health.input.value = item.health ?? 0;
                 barter.input.value = item.barter ?? 0;
                 notes.input.value = item.notes ?? "";
                 traits.replace(item);
             }, item => "+" + item.armour + " armour");
-            return [find, form([name.element, group("grid", armour.element, barter.element), notes.element, traits.element],
+            return [find, form([name.element, group("grid", armour.element, health.element, barter.element), notes.element, traits.element],
                 "Save armour", () => {
-                    const updated = { ...item, name: name.get(), armour: armour.get(), barter: barter.get(),
+                    const updated = { ...item, name: name.get(), armour: armour.get(), health: health.get(), barter: barter.get(),
                         notes: notes.get(), traits: traits.get() };
                     if (!updated.name) throw Error("Enter an armour name.");
                     close();
@@ -309,8 +352,18 @@
     }
 
     function listEditor(label, key, fields, describe, limit, caption = "Find " + label.toLowerCase()) {
-        const records = saved.hero[key];
-        const editableTraits = ["talismans", "inventory", "codices"].includes(key);
+        const records = saved.hero[key] ?? [];
+        const editableTraits = ["talismans", "inventory", "stash", "codices"].includes(key);
+        const fight = saved.fight?.present;
+        const activeFight = fight && fight.phase !== "finished";
+        const locked = activeFight && ["inventory", "codices"].includes(key);
+        const moveTalisman = (item, index) => {
+            const equipped = key === "talismans";
+            if (!equipped && !(key === "inventory" && S.isTalisman(item, catalog.talismans))) return [];
+            const full = equipped ? saved.hero.inventory.length >= 12 : saved.hero.talismans.length >= 2;
+            return [action(equipped ? "Move to inventory" : "Equip talisman", () =>
+                heroChange(hero => S.moveTalisman(hero, key, index, catalog.talismans)), { disabled: activeFight || full })];
+        };
         function edit(index) {
             const record = records[index] ?? {};
             modal(label, close => {
@@ -334,7 +387,7 @@
                     if (!next.name) throw Error("Enter a name.");
                     if (traits) next.traits = traits.get();
                     close();
-                    heroChange(hero => { hero[key][index] = { ...selected, ...next }; });
+                    heroChange(hero => { (hero[key] ??= [])[index] = { ...selected, ...next }; });
                 }), ...(record.name ? [action("Remove", () => {
                     close();
                     heroChange(hero => hero[key].splice(index, 1));
@@ -343,30 +396,31 @@
         }
         return fold(label + " (" + records.length + ")", ...records.map((record, index) =>
             key === "journal" ? action(describe(record), () => edit(index)) :
-                group("row gear-item", node("span", describe(record)), action("Modify", () => edit(index)))),
-        action("Add", () => edit(records.length), { disabled: limit != null && records.length >= limit }));
+                group("row gear-item", node("span", describe(record)), action("Modify", () => edit(index), { disabled: locked }),
+                    ...moveTalisman(record, index),
+                    ...(["inventory", "stash"].includes(key) ? [action(key === "inventory" ? "Stash" : "Carry", () => heroChange(hero => {
+                        const destination = key === "inventory" ? "stash" : "inventory";
+                        (hero[destination] ??= []).push(hero[key].splice(index, 1)[0]);
+                    }), { disabled: activeFight || (key === "stash" && saved.hero.inventory.length >= 12) })] : []))),
+        action("Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) }));
     }
 
     function itemSummary(key, item) {
-        if (key === "journal") return "Entry " + item.entry;
+        if (key === "journal") return "Book " + item.book + " · Entry " + item.entry;
         return [item.health ? "+" + item.health + " health" : "", item.uses ? item.uses + " uses" : "",
             item.elements, item.barter ? item.barter + " barter" : ""].filter(Boolean).join(" · ");
     }
 
     function catalogPicker(key, caption, onPick, display) {
         const target = group("stack");
-        const later = check("Include later books");
-        target.append(later.element);
-        const records = key === "inventory"
+        const records = ["inventory", "stash"].includes(key)
             ? [...(catalog.inventory ?? []), ...(catalog.armour ?? []), ...(catalog.talismans ?? [])]
             : catalog[key] ?? [];
-        const refresh = picker(() => records.filter(item => later.get() || item.book <= saved.hero.book),
-            caption, onPick, target, item => [display(item), "Book " + item.book].filter(Boolean).join(" · "));
-        later.input.addEventListener("change", refresh);
+        picker(() => records, caption, onPick, target, display, { location: key === "journal" });
         return target;
     }
 
-    function picker(records, caption, onPick, target, display) {
+    function picker(records, caption, onPick, target, display, options) {
         const query = field(caption);
         const results = group("picker-menu");
         const widget = group("picker", query.element, results);
@@ -392,7 +446,7 @@
         const draw = () => {
             active = -1;
             query.input.removeAttribute("aria-activedescendant");
-            hits = S.search(records(), query.get()).slice(0, 40);
+            hits = S.search(S.uniqueOptions(records(), options), query.get());
             results.replaceChildren(...hits.map((record, index) => {
                 const button = action(record.name, () => pick(record));
                 button.className = "list";
@@ -444,38 +498,67 @@
                 record.actions.map(entry => abilityLink(entry.name, record, entry.dice)))),
             action("Modify", () => modifyWeapon(record, index))));
         const add = action("Add weapon", () => modal("Add weapon", close => {
-            const all = check("Include later books");
             const container = group("stack");
             const results = group("stack");
-            const draw = picker(() => catalog.weapons.filter(item => all.get() || item.book <= hero.book),
-                "Search weapon names", item => {
-                    container.replaceChildren(node("p", item.name + " · " + weaponLabel(item)),
-                        ...item.actions.map(entry => abilityLink(entry.name, item, entry.dice)),
-                        action("Add to gear", () => {
-                            close();
-                            heroChange(hero => hero.weapons.push(item));
-                        }, { primary: true, disabled: hero.weapons.some(record => record.id === item.id) }));
-                }, results, item => weaponLabel(item) + " · Book " + item.book);
-            all.input.addEventListener("change", draw);
-            draw();
-            return [all.element, container, results];
+            picker(() => catalog.weapons, "Search weapon names", item => {
+                container.replaceChildren(node("p", item.name + " · " + weaponLabel(item)),
+                    ...item.actions.map(entry => abilityLink(entry.name, item, entry.dice)),
+                    action("Add to gear", () => {
+                        close();
+                        heroChange(hero => hero.weapons.push(item));
+                    }, { primary: true, disabled: hero.weapons.some(record => record.id === item.id) }));
+            }, results, weaponLabel, { definitions: catalog.abilities });
+            return [container, results];
         }), { primary: true, disabled: hero.weapons.length >= 6 });
+        const inventoryFields = [["name", "Name"], ["uses", "Uses", true], ["barter", "Barter", true],
+            ["armour", "Armour rating", true], ["health", "Health bonus", true], ["notes", "Notes"]];
         root.append(armourPanel(hero), section("Weapons (" + hero.weapons.length + "/6)", ...equipped, add),
             listEditor("Talismans", "talismans", [["name", "Name"], ["health", "Health bonus", true],
                 ["barter", "Barter value", true], ["notes", "Notes"]], r => {
                     const bonus = S.talismanHealthBonus([r], catalog.talismans);
                     return r.name + (bonus ? " · +" + bonus + " HP" : "");
                 }, 2, "Find talisman"),
-            listEditor("Inventory", "inventory", [["name", "Name"], ["uses", "Uses", true], ["barter", "Barter", true],
-                ["armour", "Armour rating", true], ["health", "Health bonus", true], ["notes", "Notes / augments / storage"]],
-                r => r.name, undefined, "Find inventory item"),
+            listEditor("Inventory", "inventory", inventoryFields, r => r.name + (r.uses ? " · " + r.uses + " uses" : ""), 12, "Find inventory item"),
+            listEditor("Stash", "stash", inventoryFields, r => r.name, undefined, "Find item to store"),
             listEditor("Codices", "codices", [["name", "Name"], ["uses", "Uses", true], ["elements", "Elements"], ["notes", "Effect"]], r => r.name, 6, "Find codex"),
-            listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], r => r.name, undefined, "Find invocation"));
+            listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], r => r.name, undefined, "Find invocation"),
+            section("Augments", action("Apply augment", chooseAugment)));
+    }
+
+    function chooseAugment() {
+        const hero = saved.hero;
+        modal("Apply augment", close => {
+            const targets = [...hero.weapons.map((item, index) => ({ item, index, slot: "weapon" })),
+                ...hero.talismans.map((item, index) => ({ item, index, slot: "talisman" })),
+                ...(hero.armourItem ? [{ item: hero.armourItem, slot: "armour" }] : [])];
+            const results = group("stack");
+            const picker = catalogPicker("augments", "Find augment", augment => {
+                const eligible = targets.flatMap(({ item, index, slot }) => {
+                    let updated;
+                    try { updated = S.applyAugment(item, slot, augment); }
+                    catch (error) { return []; }
+                    if (slot === "talisman") {
+                        updated.health = S.talismanHealthBonus([item], catalog.talismans) + S.augmentEffect(augment).health;
+                    }
+                    return [action("Apply to " + item.name, () => {
+                        close();
+                        heroChange(hero => {
+                            if (slot === "armour") hero.armourItem = updated;
+                            else hero[slot === "weapon" ? "weapons" : "talismans"][index] = updated;
+                        });
+                    })];
+                });
+                results.replaceChildren(node("p", augment.details.join(" ")),
+                    ...(eligible.length ? eligible : [node("p", "No owned equipment meets these requirements.")]));
+            }, item => item.details.join(" "));
+            return [picker, results];
+        });
     }
 
     function weaponWithPrint(record) {
         if (!record) return null;
-        const original = catalog.weapons.find(weapon => weapon.id === record.id);
+        const original = catalog.weapons.find(weapon => weapon.book === record.book && weapon.page === record.page &&
+            weapon.name === record.name) ?? catalog.weapons.find(weapon => weapon.id === record.id && weapon.page === record.page);
         if (!original) return record;
         return { ...record, barter: record.barter ?? original.barter,
             actions: record.actions.map(action => ({
@@ -518,28 +601,32 @@
         const book = number("Book", hero.book, 1, 4);
         const entry = number("Entry", hero.entry, 1);
         const attachment = number("Attachment", hero.attachment);
+        const attrition = number("Attrition", hero.attrition ?? 0);
         root.append(section("Reading position", form([
-            group("grid", book.element, entry.element, attachment.element)
+            group("grid", book.element, entry.element, attachment.element, attrition.element)
         ], "Save position", () => heroChange(h => Object.assign(h, {
-            book: book.get(), entry: entry.get(), attachment: attachment.get()
+            book: book.get(), entry: entry.get(), attachment: attachment.get(), attrition: attrition.get()
         })))),
         listEditor("Places of Interest", "journal", [["name", "Place"], ["book", "Book", true], ["entry", "Section number", true]],
             r => r.name + " · Book " + r.book + " / " + r.entry, undefined, "Find place"));
         for (const [key, name] of [["keywords", "Keywords"], ["special", "Special items"],
             ["achievements", "Achievements"], ["passives", "Passive abilities"]]) {
             const current = hero[key];
+            const mindDrench = value => key === "passives" && S.normalize(value) === "mind drench";
             const remove = value => heroChange(h => { h[key] = h[key].filter(item => item !== value); });
             root.append(fold(name + " (" + current.length + ")", ...current.map(value =>
                 key === "passives" ? group("row", abilityLink(value),
+                    ...(mindDrench(value) ? [node("small", "Apply Bitter Legacy to a weapon in Gear to use Mind Drench.")] : []),
                     action("Remove", () => remove(value))) : action("Remove " + value, () => remove(value))),
             action("Add " + name.toLowerCase(), () => modal(name, close => {
                 const container = group("stack");
                 const add = value => {
                     if (!value || current.includes(value)) return;
+                    if (mindDrench(value)) throw Error("Apply Bitter Legacy to a weapon in Gear to use Mind Drench.");
                     close();
                     heroChange(h => h[key].push(value));
                 };
-                picker(() => (catalog.checklists[key] ?? []).filter(value => !current.includes(value)).map(name => ({ name })),
+                picker(() => (catalog.checklists[key] ?? []).filter(value => !current.includes(value) && !mindDrench(value)).map(name => ({ name })),
                     "Search", item => add(item.name), container, () => "")();
                 const custom = field("Custom name");
                 return [container, form([custom.element], "Add custom", () => add(custom.get()))];
@@ -551,15 +638,18 @@
         return action(dice ? name + " · " + dice : name, () => showAbility(name, source));
     }
 
-    function showAbility(name, source, use, disabled = false, needed = [], useLabel = "Use ability") {
+    function showAbility(name, source, use, disabled = false, needed = [], useLabel = "Use ability", costs) {
         const trait = (source?.actions ?? S.gearTraits(source)).find(item => item.name === name);
-        const rule = S.findAbility(catalog.abilities ?? [], name, source ?? { book: saved.hero.book });
+        const rule = S.findAbility(catalog.abilities ?? [], name, source ?? {});
         const inline = source?.details?.includes(name) && name.startsWith("(") && name.endsWith(")");
         const printedCost = rule?.cost.match(/^(\d+) (stamina|spirit)/);
         const amount = trait?.cost ?? printedCost?.[1];
         const resource = trait?.resource ?? printedCost?.[2] ?? "stamina";
+        const payment = costs ? Object.entries(costs).filter(([, value]) => value > 0)
+            .map(([key, value]) => value + " " + (key === "freeEvades" ? (value === 1 ? "free evade" : "free evades") : key)).join(" + ") :
+            amount == null ? "" : amount + " " + resource;
         modal(name, close => [
-            ...(amount != null ? [node("small", amount + " " + resource)] : []),
+            ...(payment ? [node("small", payment)] : []),
             ...(needed.length ? [node("small", "Requires " + needed.join(", "))] : []),
             ...(trait?.ruleText ? [node("p", trait.ruleText)] : rule ? [
                 node("p", rule.text),
@@ -572,9 +662,7 @@
 
     function abilityPicker(onPick) {
         const target = group("stack");
-        const known = new Map();
-        for (const rule of catalog.abilities ?? []) known.set(rule.name, rule);
-        picker(() => Array.from(known.values()), "Find ability", onPick, target, rule =>
+        picker(() => catalog.abilities ?? [], "Find ability", onPick, target, rule =>
             ["-", "–", "—"].includes(rule.cost) ? "" : rule.cost);
         return target;
     }
@@ -583,6 +671,20 @@
         return result.dice.length ? result.dice.join(" + ") +
             (result.modifier ? " " + (result.modifier > 0 ? "+" : "−") + " " + Math.abs(result.modifier) : "") +
             " = " + result.total : String(result.total);
+    }
+
+    function formatDamagePools(fight) {
+        const pools = S.damagePools(fight);
+        const best = Math.max(...pools.map(pool => pool.total));
+        const winner = pools.findIndex(pool => pool.total === best);
+        return pools.map((pool, index) => {
+            const prefix = pools.length > 1 ? "Set " + (index + 1) + " · " : "Roll ";
+            const adjusted = pool.raw.some((die, position) => die !== pool.dice[position]);
+            const raw = adjusted ? pool.raw.join(" + ") + " → " : "";
+            const used = fight.strike.chooseDice ? pool.dice.join(", ") + (pool.ready ? " · Chosen " : "") : "";
+            const result = pool.ready ? formatRoll({ ...pool, dice: pool.appliedDice }) : "";
+            return prefix + raw + used + result + (pools.length > 1 && index === winner ? " · Used" : "");
+        });
     }
 
     function diceScreen() {
@@ -602,7 +704,37 @@
         root.append(section("Dice roller", group("row", ...["1d3", "1d6", "2d6"].map(dice =>
             action(dice, () => rollDice(dice)))), form([expression.element], "Roll", () => rollDice(expression.get())), output),
         section("Challenge test", form([group("grid", attr.element, target.element, modifier.element)],
-            "Roll challenge", () => rollDice("2d6", saved.hero[attr.get()] + modifier.get(), target.get()))));
+            "Roll challenge", () => rollDice("2d6", saved.hero[attr.get()] + modifier.get(), target.get()))), tlachtliPanel());
+    }
+
+    function tlachtliPanel() {
+        const history = saved.tlachtli;
+        const match = history?.present;
+        const start = () => modal("Start Tlachtli", close => {
+            const agility = number("Opponent agility", 3, 1, 6);
+            const might = number("Opponent might", 2, 1, 6);
+            const target = number("Target score", 10, 1);
+            return [form([group("grid", agility.element, might.element, target.element)], "Start match", () => {
+                const match = S.startTlachtli(saved.hero, { agility: agility.get(), might: might.get() }, target.get());
+                update(data => { data.tlachtli = S.timeline(match); });
+                close();
+            })];
+        });
+        if (!match) return section("Tlachtli", action("Start match", start));
+        const play = (label, change) => update(data => { data.tlachtli = S.transition(history, label, change); });
+        const court = ["Hero’s end zone", "Hero’s ring", "Centre", "Opponent’s ring", "Opponent’s end zone"];
+        const label = "Round " + match.round + " · " + court[match.zone + 2] + (Math.abs(match.zone) === 2 ? " · Roll might" : " · Roll agility");
+        const result = match.winner == null ? label : (match.winner === 0 ? "Hero wins" : "Opponent wins");
+        const dice = match.dice ?? match.lastDice;
+        return section("Tlachtli", node("p", "Hero " + match.points[0] + " · Opponent " + match.points[1] + " · Target " + match.target),
+            node("p", result), node("small", match.rerolls + " rerolls remaining"),
+            ...(dice ? [node("p", "Hero rolled " + dice[0].join(", ") + " · Opponent rolled " + dice[1].join(", "))] : []),
+            ...(match.dice ? [group("row", ...match.dice[0].map((die, index) => action("Reroll die " + (index + 1) + " (" + die + ")", () =>
+                play("Reroll die", state => S.tlachtliReroll(state, index)), { disabled: !match.rerolls }))),
+                action("Resolve roll", () => play("Resolve roll", S.tlachtliResolve), { primary: true })] : match.winner == null ? [
+                action(match.tie ? "Roll off" : "Roll both pools", () => play("Roll dice", S.tlachtliRoll), { primary: true })] : []),
+            group("row", action("Undo", () => update(data => { data.tlachtli = S.undo(history); }), { disabled: !history.past.length }),
+                action("New match", start)));
     }
 
     const phases = {
@@ -610,7 +742,7 @@
         enemySelect: "Determine enemy attack", enemyDamage: "Roll enemy damage", applyEnemyDamage: "Apply enemy damage",
         afterDefence: "Resolve defence", heroDamage: "Resolve action", applyHeroDamage: "Apply hero damage",
         roundEnd: "Resolve round end", recover: "Round recovery", nextRound: "Next round",
-        defenceRoll: "Roll defence", attackRoll: "Roll to hit"
+        defenceRoll: "Roll defence", attackRoll: "Roll to hit", reviewRoll: "Accept roll"
     };
 
     function enemyAttackTable(enemy, current = null) {
@@ -626,23 +758,34 @@
         const body = node("tbody");
         enemy.actions.forEach((attack, index) => {
             const row = node("tr");
-            const turn = enemy.random ? attack.faces.join(", ") : String(index + 1);
+            const phases = enemy.phases ?? [0];
+            const phase = phases.findLastIndex(start => start <= index);
+            const turn = enemy.random ? attack.faces.join(", ") :
+                (phases.length > 1 ? "Phase " + (phase + 1) + " · " : "") + (index - phases[phase] + 1);
             const name = node("th");
             name.scope = "row";
-            const rule = abilityLink(attack.name, enemy);
+            const rules = (enemy.rules ?? []).filter(rule => S.enemyRuleMatches(rule, attack));
+            const rule = rules.length ? action(attack.name, () => modal(attack.name, () => rules.map(rule => encounterRule(rule, enemy)))) :
+                abilityLink(attack.name, enemy);
             rule.classList.add("attack-name");
             name.append(rule);
             if (index === current) {
                 row.setAttribute("aria-current", "true");
                 name.append(node("small", "Current"));
             }
-            row.append(node("td", turn || "—"), name, ...[attack.parry, attack.evade, attack.damage].map(value =>
+            row.append(node("td", turn || "—"), name, ...[attack.parry, attack.evadeChecks?.join(" / ") ?? attack.evade, attack.damage].map(value =>
                 node("td", value ?? "—")));
             body.append(row);
         });
         table.append(head, body);
         return fold("Enemy attacks · " + (enemy.random ? "Random (d6)" : "Sequential"),
-            group("attack-table-scroll", table));
+            group("attack-table-scroll", table), ...(enemy.rules?.length ? [fold("Encounter rules",
+                ...enemy.rules.map(rule => encounterRule(rule, enemy)))] : []));
+    }
+
+    function encounterRule(rule, enemy) {
+        return group("stack", node("strong", rule.name),
+            ...(!S.enemyRuleHandled(enemy, rule) ? [node("small", "Resolve this rule manually")] : []), node("p", rule.text));
     }
 
     function startFight(enemy) {
@@ -659,7 +802,10 @@
             });
             const confirm = check("I’ve reviewed the encounter’s special rules");
             const loadout = () => [weaponWithPrint(hero.weapons[+main.get()]), weaponWithPrint(hero.weapons[+off.get()])];
-            const bonusHealth = S.talismanHealthBonus(hero.talismans, catalog.talismans);
+            const bonusHealth = S.talismanHealthBonus(hero.talismans, catalog.talismans) + (hero.armourItem?.health ?? 0);
+            const enemyHealth = enemy.needsHealth ? number("Enemy current health", "", 1) : null;
+            const warSuit = enemy.book === 4 && enemy.entry === 419 ? check("Spanish war-suit activated (section 228)") : null;
+            const stingroot = enemy.book === 3 && enemy.entry === 498 ? check("Used the Stingroot Poultice") : null;
             const armourPreview = node("p");
             const showArmour = () => {
                 const bonus = S.loadoutArmour(loadout());
@@ -670,16 +816,19 @@
             main.input.addEventListener("change", showArmour);
             off.input.addEventListener("change", showArmour);
             return [
-                node("p", "Enemy HP " + enemy.health + " · Armour " + enemy.armour + " · Defence " + enemy.defence),
+                node("p", (enemyHealth ? "" : "Enemy HP " + (enemy.healthPools?.length > 1 ? enemy.healthPools.join(" / ") : enemy.health) + " · ") +
+                    "Armour " + (enemy.dynamicArmour ? "1d6" : enemy.armour) + " · Defence " + enemy.defence),
                 node("p", "Starting hero HP " + (hero.health + bonusHealth) +
-                    (bonusHealth ? " (" + hero.health + " base + " + bonusHealth + " talismans)" : "")),
+                    (bonusHealth ? " (" + hero.health + " current + " + bonusHealth + " equipment)" : "")),
                 armourPreview,
                 ...(enemy.page ? [node("small", "Book " + enemy.book + " · Entry " + (enemy.entry ?? "?") + " · PDF page " + enemy.page)] : []),
                 enemyAttackTable(enemy),
                 ...(enemy.review ? [node("p", "This entry has special rules. Check the book and apply any custom effects during the fight."), confirm.element] : []),
-                form([main.element, off.element, offAction.element], "Start combat", () => {
+                form([...[enemyHealth, warSuit, stingroot].filter(Boolean).map(input => input.element), main.element, off.element, offAction.element], "Start combat", () => {
                     if (enemy.review && !confirm.get()) throw Error("Review the encounter’s special rules first.");
-                    const start = S.start(hero, enemy, loadout(), [], offAction.get(), catalog.talismans);
+                    const opponent = enemyHealth ? { ...enemy, health: enemyHealth.get() } : enemy;
+                    const start = S.start(hero, opponent, loadout(), [], offAction.get(), catalog.talismans,
+                        { warSuit: warSuit?.get(), stingroot: stingroot?.get() });
                     close();
                     attackTableOpen = false;
                     update(data => { data.fight = S.transition(S.timeline(null), "Start combat", state => Object.assign(state, start)); });
@@ -746,20 +895,17 @@
         const hero = saved.hero;
         const similar = catalog.encounters.filter(item => item.book === hero.book && item.entry === hero.entry);
         const search = action("Find encounter", () => modal("Find encounter", () => {
-            const book = number("Book", hero.book, 1, 4);
             const entry = field("Entry (optional)", "", { type: "number", min: 1 });
             entry.input.required = false;
             const container = group("stack");
-            const draw = picker(() => catalog.encounters.filter(item =>
-                item.book === book.get() && (!entry.input.value || item.entry === entry.get())),
+            const draw = picker(() => entry.input.value ? catalog.encounters.filter(item => item.entry === entry.get()) : catalog.encounters,
                 "Enemy name", item => {
                     container.closest("dialog").close();
                     startFight(item);
-                }, container, item => "Entry " + (item.entry ?? "?") + " · Page " + item.page);
-            book.input.addEventListener("input", draw);
+                }, container, item => "Book " + item.book + " · Entry " + (item.entry ?? "?") + " · Page " + item.page,
+                { location: true });
             entry.input.addEventListener("input", draw);
-            draw();
-            return [group("grid", book.element, entry.element), container];
+            return [container, entry.element];
         }), { primary: true });
         return section("Start a fight", ...similar.map(item => action(item.name, () => startFight(item))), search,
             action("Enter a custom enemy", customEnemy));
@@ -777,19 +923,22 @@
             const general = group("grid", numeric(fight, "round", "Round", 1),
                 numeric(fight, "freeEvades", "Free evades"), numeric(fight, "ammo", "Ammo"),
                 numeric(fight, "nextModifier", "Next roll modifier", -99, 99),
-                numeric(fight, "cursor", "Enemy order position"));
+                numeric(fight, "cursor", "Enemy order position"),
+                ...((fight.enemy.phases?.length ?? 0) > 1 ? [numeric(fight, "enemyPhase", "Enemy phase (starts at 0)", 0,
+                    fight.enemy.phases.length - 1, 0)] : []));
             const side = (key, label) => {
                 const target = fight[key];
+                const healthTarget = S.targetOf(fight, key);
                 const keys = key === "hero" ? ["health", "stamina", "spirit", "armour", "might", "agility", "will"]
                     : ["health", "armour", "defence"];
                 return fold(label,
-                    group("grid", ...keys.map(stat => numeric(target, stat,
+                    group("grid", ...keys.map(stat => numeric(stat === "health" ? healthTarget : target, stat,
                         key === "hero" && stat === "armour" ? "Armour before shield" : stat)),
-                        numeric(target, "maxHealth", "Maximum HP", 1, undefined, maxHealth[key])),
-                    group("grid", ...S.statuses.map(key => numeric(target.counters, key, key + " counters"))),
+                        numeric(healthTarget, "maxHealth", "Maximum HP", 1, undefined, maxHealth[key])),
+                    group("grid", ...S.statuses.map(key => numeric(healthTarget.counters, key, key + " counters"))),
                     group("grid", ...["curse", "drenched", "frost", "venom"].map(key => {
-                        const checked = check(key + " active", target.conditions[key]);
-                        changes.push([target.conditions, key, checked]);
+                        const checked = check(key + " active", healthTarget.conditions[key]);
+                        changes.push([healthTarget.conditions, key, checked]);
                         return checked.element;
                     })));
             };
@@ -804,7 +953,7 @@
                 return group("grid", count.element, round.element);
             }));
             const hero = side("hero", "Hero");
-            const enemy = side("enemy", "Enemy");
+            const enemy = side("enemy", S.targetOf(fight, "enemy").name);
             return [form([general, elements.element, attack.element, damage.element, hero, enemy, usage], "Apply edits", () => {
                 if (damage.get()) {
                     if (attack.get() === "" && fight.attackIndex == null) throw Error("Select an enemy action.");
@@ -817,7 +966,15 @@
                         [fight.hero.conditions, state.hero.conditions], [fight.enemy.conditions, state.enemy.conditions],
                         [fight.usages, state.usages]
                     ]);
+                    if (fight.enemy.targets) {
+                        const original = S.targetOf(fight, "enemy");
+                        const current = S.targetOf(state, "enemy");
+                        remap.set(original, current);
+                        remap.set(original.counters, current.counters);
+                        remap.set(original.conditions, current.conditions);
+                    }
                     for (const [target, key, f] of changes) remap.get(target)[key] = f.get();
+                    S.syncEnemyHealth(state);
                     state.elements = elements.get().split(/[, /]+/).filter(Boolean);
                     if (attack.get() !== "") {
                         state.attackIndex = +attack.get();
@@ -885,12 +1042,13 @@
 
     function specialEnemyDamage(fight) {
         const attack = S.currentAttack(fight);
+        const rules = (fight.enemy.rules ?? []).filter(rule => S.enemyRuleMatches(rule, attack));
         const rule = S.findAbility(catalog.abilities ?? [], attack.name, fight.enemy);
         modal("Resolve " + attack.name, close => {
             const amount = field("Damage from the book (enter 0 for no damage)");
             const bypass = check("Ignores armour");
             return [
-                rule ? node("p", rule.text) : node("p", "Check the encounter’s instructions for this attack."),
+                ...(rules.length ? rules.map(rule => encounterRule(rule, fight.enemy)) : [node("p", rule?.text ?? "Check the encounter’s instructions for this attack.")]),
                 node("small", "Separate distinct hits with commas. Armour applies to each hit."),
                 form([amount.element, bypass.element], "Apply enemy damage", () => {
                     if (!/^\d+(?:\s*,\s*\d+)*$/.test(amount.get())) {
@@ -909,16 +1067,22 @@
             const name = field("Action name", preset?.name);
             const cost = number("Cost", 1);
             const type = select("Action type", [["might", "Move (Stamina)"], ["will", "Spell (Spirit)"]], "might");
+            const extra = field("Extra costs (e.g. 1 spirit, 1 evade)");
             const ranged = Boolean(saved.fight.present.ranged);
             const dice = field("Damage dice", preset?.dice ?? "1d6");
             const bypass = check("Ignores armour", ranged);
+            const auto = check("Automatic hit");
             const fill = rule => {
                 const costMatch = rule?.cost.match(/^(\d+) (stamina|spirit)/);
                 if (costMatch) {
                     cost.input.value = Number(costMatch[1]);
                     type.input.value = costMatch[2] === "spirit" ? "will" : "might";
+                } else if (rule && /\d+ (?:evades?|health)/.test(rule.cost)) {
+                    cost.input.value = 0;
                 }
+                extra.input.value = (rule?.cost.slice(costMatch?.[0].length ?? 0).match(/\d+ (?:stamina|spirit|health|evades?)/g) ?? []).join(", ");
                 if (/ignor(?:e|es|ing) armour/i.test(rule?.text ?? "")) bypass.input.checked = true;
+                auto.input.checked = /(?:automatic(?:ally)? (?:hit|success)|attack is an automatic success)/i.test(rule?.text ?? "");
             };
             if (preset) fill(S.findAbility(catalog.abilities ?? [], preset.name, source));
             if (preset?.cost != null) cost.input.value = preset.cost;
@@ -926,12 +1090,20 @@
             if (preset?.bypass != null) bypass.input.checked = preset.bypass;
             const known = abilityPicker(rule => { name.input.value = rule.name; fill(rule); });
             return [...(preset ? [] : [known]),
-            form([name.element, type.element, cost.element, dice.element, bypass.element], "Use ability", () => {
+            form([name.element, type.element, cost.element, extra.element, dice.element, bypass.element, auto.element], "Use ability", () => {
                 if (!name.get()) throw Error("Enter an action name.");
                 S.roll(dice.get(), () => 0);
+                const resource = type.get() === "might" ? "stamina" : "spirit";
+                const costs = { [resource]: ranged ? 0 : cost.get() };
+                if (extra.get()) for (const entry of extra.get().split(/,\s*/)) {
+                    const match = /^(\d+) (stamina|spirit|health|evades?)$/i.exec(entry);
+                    if (!match) throw Error("Enter costs such as 1 spirit, 1 evade.");
+                    const key = match[2].startsWith("evade") ? "freeEvades" : match[2].toLowerCase();
+                    costs[key] = (costs[key] ?? 0) + +match[1];
+                }
                 step(name.get(), state => S.strike(state, {
-                    name: name.get(), dice: dice.get(), bypass: bypass.get(), cost: ranged ? 0 : cost.get(), ranged,
-                    attribute: type.get(), resource: type.get() === "might" ? "stamina" : "spirit",
+                    name: name.get(), dice: dice.get(), bypass: bypass.get(), costs, ranged, automatic: auto.get(),
+                    attribute: type.get(), resource, weapon: Boolean(preset),
                     elements: preset?.elements
                 }), S.advanceActionRolls);
                 close();
@@ -943,31 +1115,110 @@
         if (fight.phase === "finished") return [node("p", fight.outcome + " · Your starting conditions have been restored.")];
         if (fight.pending.length) {
             const effect = fight.pending[0];
-            const label = effect.ability?.name ?? (effect.kind === "crimsonSwipe" ? "Crimson Swipe" :
-                "Resolve " + (effect.rule ?? effect.status));
-            const name = effect.ability?.name ?? (effect.kind === "crimsonSwipe" ? "Crimson Swipe" : effect.rule);
+            if (effect.kind === "lunation") return [group("row",
+                action("Heal 2 health", () => step("Lunation · Heal 2 health", state => S.chooseLunation(state, "health"))),
+                action("Restore 3 spirit", () => step("Lunation · Restore 3 spirit", state => S.chooseLunation(state, "spirit"))))];
+            if (effect.kind === "resourceChoice") return [group("row",
+                ...Object.entries(effect.rewards).map(([resource, amount]) =>
+                    action("Restore " + amount + " " + resource, () => step(effect.name + " · " + resource,
+                        state => S.chooseResource(state, resource)))),
+                ...(effect.optional ? [action("Skip", () => step(effect.name + " · Skip", state => S.chooseResource(state, "skip")))] : []))];
+            if (effect.kind === "counterChoice") return [node("p", effect.name + " · " + effect.remaining + " remaining"),
+                group("row", ...S.counterChoiceOptions(fight).map(type => {
+                    const label = (effect.change > 0 ? "Apply " : "Remove ") + type;
+                    return action(label, () => step(effect.name + " · " + label, state => S.chooseCounter(state, type)));
+                }))];
+            if (effect.kind === "strikeChoice") return [node("p", effect.name), group("row",
+                ...effect.options.map(option => action(option.label, () =>
+                    step(effect.name + " · " + option.label, state => S.chooseStrikeEffect(state, option.id)))),
+                ...(effect.optional ? [action("Skip", () => step(effect.name + " · Skip", state => S.chooseStrikeEffect(state, "skip")))] : []))];
+            if (effect.kind === "carapace") return [group("row",
+                action("Lower armour", () => step("Cracking the Carapace", state => S.chooseCarapace(state, true))),
+                action("Keep armour", () => step("Keep armour", state => S.chooseCarapace(state, false))))];
+            if (effect.kind === "cleanseEnemy") return [node("p", "Breath of Silence · Choose " + effect.remaining + " to remove"),
+                group("row", ...S.statuses.filter(status => S.targetOf(fight, "enemy").counters[status]).map(status =>
+                    action("Remove " + status, () => step("Remove enemy " + status, state => S.removeEnemyCounter(state, status)))))];
+            const label = effect.ability?.name ?? effect.name ?? (effect.kind === "crimsonSwipe" ? "Crimson Swipe" : effect.kind === "sideSwipe" ? "Side Swipe" :
+                effect.kind === "spiritRoots" ? "Spirit Roots" :
+                effect.kind === "escape" ? "Roll to break free" : effect.kind === "exitWarSuit" ? "Leave the war-suit" :
+                effect.kind === "attachmentTest" ? "Unravelling Darkness · Roll Will" :
+                    "Resolve " + (effect.rule ?? effect.status));
+            const name = effect.ability?.name ?? effect.name ?? (effect.kind === "crimsonSwipe" ? "Crimson Swipe" : effect.kind === "sideSwipe" ? "Side Swipe" :
+                effect.kind === "spiritRoots" ? "Spirit Roots" : effect.rule);
             return [action(label, () => name ? showAbility(name, null, () => step(label, S.advance)) :
                 step(label, S.advance), { primary: true })];
         }
-        if (fight.hero.health === 0 || fight.enemy.health === 0) {
+        if (S.combatEnded(fight)) {
             return [action("Resolve outcome", () => step("Resolve outcome", S.advance), { primary: true })];
         }
         if (fight.phase === "defend") {
-            return ["parry", "evade", "take"].map(mode =>
-                action({ parry: "Parry", evade: "Evade", take: "Take hit" }[mode],
+            const counter = S.savageCounter(fight);
+            const evade = fight.evadeChecksMade ? "Evade again" : "Evade";
+            const defence = ["parry", "evade", "take"].map(mode =>
+                action({ parry: "Parry", evade, take: "Take hit" }[mode],
                     () => step({ parry: "Attempt parry", evade: "Attempt evade", take: "Take hit" }[mode],
                         state => S.defend(state, mode), S.advanceActionRolls), { disabled: !S.canDefend(fight, mode) }));
+            if (S.canArtfulDodge(fight)) defence.push(action("Artful Dodger", () =>
+                step("Artful Dodger", S.artfulDodge, S.advanceActionRolls)));
+            if (counter) defence.push(action("Savage Counter", () => showAbility(counter.name, fight.loadout[0], () =>
+                step("Savage Counter", S.useSavageCounter, S.advanceActionRolls))));
+            return defence;
+        }
+        if (fight.phase === "reviewRoll") {
+            const offer = fight.rollReview.offer;
+            return [node("p", formatRoll(fight.lastRoll)), group("row",
+                action("Accept roll", () => step("Accept roll", S.advance, S.advanceActionRolls)),
+                ...(fight.rollReview.kind === "defence" && fight.response === "evade" ?
+                    S.availableRollSupplies(fight, "evadeRoll").map(item => action(item.name, () =>
+                        step(item.name, state => S.useSupply(state, "inventory", item.index)))) : []),
+                ...S.reviewSuccessOptions(fight).map(option => action(option.name, () =>
+                    step(option.name, state => S.acceptWithAbility(state, option.id), S.advanceActionRolls))),
+                ...(offer ? [action(offer.name, () => {
+                    if (offer.all) return step(offer.name, state => S.rerollDice(state, state.lastRoll.dice.map((die, index) => index)), S.advanceActionRolls);
+                    modal(offer.name, close => {
+                        const fields = fight.lastRoll.dice.flatMap((die, index) => !offer.maxFace || die <= offer.maxFace ?
+                            [{ index, input: check("Reroll die " + (index + 1) + " (" + die + ")") }] : []);
+                        return [...(offer.remaining ? [node("p", offer.remaining + " dice rerolls remaining")] : []),
+                            form(fields.map(({ input }) => input.element), "Reroll selected dice", () => {
+                                const indices = fields.flatMap(({ index, input }) => input.get() ? [index] : []);
+                                step(offer.name, state => S.rerollDice(state, indices), S.advanceActionRolls);
+                                close();
+                            })];
+                    });
+                })] : []), ...S.reviewDiceOptions(fight).map(option => action(option.name, () => modal(option.name, close =>
+                    option.indices.map(index => action("Replace die " + (index + 1) + " (" + fight.lastRoll.dice[index] + ")", () => {
+                        step(option.name, state => S.replaceReviewedDie(state, option.id, index, option.skull));
+                        close();
+                    }))))))];
         }
         if (fight.phase === "enemyDamage") {
             const spec = S.enemyDamageSpec(fight);
             if (spec.type === "manual") {
                 return [action("Resolve special damage", () => specialEnemyDamage(fight), { primary: true })];
             }
-            const label = spec.type === "fixed" ? "Apply enemy damage" : "Roll enemy damage";
+            if (spec.type === "element") {
+                return [node("p", "Devouring Void removes one active element."), group("row", ...fight.elements.map(element =>
+                    action("Remove " + element, () => step("Remove " + element, state => S.removeEncounterElement(state, element)))))];
+            }
+            const label = spec.type === "fixed" ? "Apply enemy damage" :
+                spec.type === "rule" ? "Resolve " + S.currentAttack(fight).name : "Roll enemy damage";
             return [action(label, () => step(label, S.advance), { primary: true })];
+        }
+        if (S.canReposition(fight)) return [
+            action("Reposition", () => showAbility("Reposition", null, () => step("Reposition", S.reposition))),
+            action("Continue", () => step("Resolve defence", S.advance))];
+        if (fight.phase === "applyHeroDamage") {
+            const options = S.damageDiceOptions(fight);
+            const pools = S.damagePools(fight);
+            const apply = action("Apply hero damage", () => step("Apply hero damage", S.advance),
+                { primary: true, disabled: !pools.some(pool => pool.ready) });
+            return [apply, ...options.map(option => damageDiceAction(fight, option))];
         }
         if (fight.phase === "attack") {
             const gearActions = S.supportedActions(fight);
+            if (fight.warSuit) return [action("War-suit strike", () =>
+                step("War-suit strike", state => S.strike(state, gearActions[0]), S.advanceActionRolls), { primary: true }),
+                action("Skip attack", () => step("Skip attack", S.endStrike))];
             const actions = fight.ranged ? gearActions : [
                 { name: "Basic Attack", cost: 1, resource: "stamina", attribute: "might", dice: "1d3", bypass: true },
                 ...["spirit", "stamina"].map(recover => ({
@@ -975,28 +1226,78 @@
                 })), ...gearActions
             ];
             const manual = S.equippedActions(fight).filter(item => item.dice &&
-                !gearActions.some(known => known.name === item.name));
+                item.name.toUpperCase() !== "SAVAGE COUNTER" && !gearActions.some(known => known.name === item.name));
             const source = item => (fight.ranged ? [fight.ranged] : fight.loadout).find(weapon =>
                 weapon?.actions.some(ability => ability.name === item.name));
             const choose = (item, use, useLabel) => action(item.name, () => {
                 const needed = S.missingElements(fight, item);
                 showAbility(item.name, source(item), use,
-                    needed.length > 0 || (item.cost != null && fight.hero[item.resource] < item.cost), needed, useLabel);
+                    needed.length > 0 || (!S.canAffordStrike(fight, item)) ||
+                    (fight.surprise === "weapon" && !item.weapon && !manual.includes(item)), needed, useLabel,
+                    manual.includes(item) ? undefined : S.strikeCosts(fight, item));
             });
             return [group("row", ...actions.map(item => choose(item, () =>
                 step(item.name, state => S.strike(state, item), S.advanceActionRolls))),
                 ...manual.map(item => choose(item, () => customStrike(item, source(item)), "Set up ability"))),
             fold("Other actions", group("row", action("Resolve a book ability", () => customStrike()),
-                action("Skip attack", () => step("Skip attack", state => { state.phase = "roundEnd"; }))))];
+                action("Skip attack", () => step("Skip attack", S.endStrike))))];
         }
         const label = phases[fight.phase] ?? "Continue";
         return [action(label, () => step(label, S.advance), { primary: true })];
     }
 
+    function damageDiceAction(fight, option) {
+        const { name, id, pool, indices, max } = option;
+        const label = name + (fight.damagePools.length > 1 ? " · Set " + (pool + 1) : "");
+        const apply = positions => step(label, state => S.modifyDamageDice(state, id, pool, positions));
+        return action(label, () => {
+            if (!max) return apply([]);
+            modal(label, close => {
+                const dice = S.damagePools(fight)[pool].dice;
+                const fields = indices.map(index => check("Die " + (index + 1) + " · " + dice[index]));
+                return [form(fields.map(field => field.element), "Confirm dice", () => {
+                    apply(indices.filter((_, index) => fields[index].get()));
+                    close();
+                })];
+            });
+        });
+    }
+
+    const statusNames = { bleed: "Bleed", curse: "Curse", drenched: "Drenched", frost: "Frost", lightning: "Lightning", venom: "Venom" };
+    const conditionNames = { curse: "Cursed", drenched: "Sodden", frost: "Frozen", venom: "Poisoned" };
+
+    function statusMarkers(label, fighter, visibleLabel = false) {
+        const markers = S.statuses.flatMap(status => {
+            const count = fighter.counters?.[status] ?? 0;
+            const condition = fighter.conditions?.[status] ? conditionNames[status] : null;
+            if (!count && !condition) return [];
+            const name = statusNames[status];
+            const mark = group("status-marker" + (condition ? " status-active" : ""));
+            mark.setAttribute("role", "listitem");
+            const description = [count ? name + " x" + count : null, condition].filter(Boolean).join(", ");
+            mark.setAttribute("aria-label", description);
+            mark.title = description;
+            const source = catalog.statusIcons?.[status];
+            if (source) {
+                const icon = node("img", null, "status-icon");
+                icon.src = source;
+                icon.alt = "";
+                mark.append(icon);
+            } else if (!condition) mark.append(node("span", name));
+            if (count) mark.append(node("span", "x" + count, "status-count"));
+            if (condition) mark.append(node("span", condition));
+            return [mark];
+        });
+        if (!markers.length) return null;
+        const list = group("status-markers", ...markers);
+        list.setAttribute("role", "list");
+        list.setAttribute("aria-label", label + " status");
+        return visibleLabel ? group("status-group", node("small", label), list) : list;
+    }
+
     function statusPanel(name, fighter, side, editable) {
         const keys = side === "hero" ? ["health", "stamina", "spirit", "armour"] : ["health", "armour", "defence"];
-        const conditions = Object.keys(fighter.conditions).filter(key => fighter.conditions[key]);
-        const counters = S.statuses.filter(key => fighter.counters[key]).map(key => key + " " + fighter.counters[key]);
+        const markers = statusMarkers(name, fighter);
         return section(name, group("grid", ...keys.map(key => {
             const stat = group("stat", node("small", key), node("strong", fighter[key]));
             if (editable && (key === "health" || (side === "hero" && key !== "armour"))) {
@@ -1006,7 +1307,7 @@
                     }), { disabled: amount < 0 && fighter[key] === 0 }))));
             }
             return stat;
-        })), ...([...conditions, ...counters].length ? [node("small", [...conditions, ...counters].join(" · "))] : []));
+        })), ...(markers ? [markers] : []));
     }
 
     function damageSummary(result) {
@@ -1025,7 +1326,7 @@
                 " · Damage " + attack.damage));
     }
 
-    function healthBar(label, current, max) {
+    function healthBar(label, current, max, markers) {
         const bar = node("progress");
         bar.max = max;
         bar.value = current;
@@ -1033,7 +1334,7 @@
         bar.setAttribute("aria-valuetext", current + " of " + max + " HP");
         const value = node("span", current + "/" + max, "health-value");
         value.setAttribute("aria-hidden", "true");
-        return group("health-meter", node("small", label), group("health-track", bar, value));
+        return group("health-meter", node("small", label), group("health-track", bar, value), ...(markers ? [markers] : []));
     }
 
     function recordedStep({ label, before, after, result }) {
@@ -1049,13 +1350,21 @@
             (phase === "heroDamage" && after.phase === "applyHeroDamage") ||
             (phase === "enemyDamage" && after.phase === "applyEnemyDamage")
         );
-        if (recordedRoll && after.lastRoll) {
+        if (after.phase === "applyHeroDamage" && (phase === "heroDamage" ||
+            JSON.stringify(before?.damagePools) !== JSON.stringify(after.damagePools))) {
+            step.append(...formatDamagePools(after).map(summary => node("p", summary)));
+            if (phase === "heroDamage" && after.bonusDamageDice) {
+                step.append(node("p", "Bonus dice · " + after.bonusDamageDice.join(", ")));
+            }
+        } else if (recordedRoll && after.lastRoll) {
             let summary = "Roll " + formatRoll(after.lastRoll);
             if (phase === "defenceRoll" && attack) {
-                summary += " vs " + attack[before.response] + (after.hit ? " · Enemy hits" : " · Attack avoided");
+                summary += " vs " + (after.rollReview?.difficulty ?? attack[before.response]) +
+                    (after.phase === "reviewRoll" ? "" : after.hit ? " · Enemy hits" : " · Attack avoided");
             }
             if (phase === "attackRoll") {
-                summary += " vs " + before.enemy.defence + (after.phase === "heroDamage" ? " · Hero hits" : " · Miss");
+                summary += " vs " + (after.rollReview?.difficulty ?? before.enemy.defence) +
+                    (after.phase === "reviewRoll" ? "" : after.phase === "heroDamage" ? " · Hero hits" : " · Miss");
             }
             step.append(node("p", summary));
         }
@@ -1079,7 +1388,7 @@
                 }
             }
         }
-        const routine = new Set(["Start combat", "Start round", "Start next round", "Next round", "Retry encounter",
+        const routine = new Set(["Start combat", "Start round", "Start next round", "Next round", "Retry encounter", "Restart combat",
             "Resolve defence", "Resolve round end", "Round recovery", "Apply recovery",
             "Attempt parry", "Attempt evade", "parry", "evade"]);
         if (!step.childElementCount && routine.has(label)) return null;
@@ -1108,13 +1417,27 @@
             const attackRecorded = steps.some(({ before, after }) => before?.phase === "enemySelect" &&
                 after.phase !== "enemySelect" && after.attackIndex === fight.attackIndex);
             if (fight.phase === "defend" && attack && !attackRecorded) current.append(attackContext(attack, fight.enemy));
+            const abilities = S.gearAbilities(fight);
             current.append(group("stack", group("row",
                 ...(S.canInvoke(fight) ? [action("Use invocation", chooseInvocation)] : []),
                 ...conduct(fight)),
+                ...(abilities.length ? [fold("Equipment abilities", group("row", ...abilities.map(ability =>
+                    action(ability.name, () => showAbility(ability.name, null, () => step(ability.name,
+                        state => S.useGearAbility(state, ability.id)))))))] : []),
                 ...(weaponChoices.length ? [fold("Change weapon", group("row", ...weaponChoices))] : [])));
             flow.append(current);
         }
         return group("round-flow", node("h3", "Round " + fight.round), flow);
+    }
+
+    function confirmCombatAction(label, detail, change) {
+        return action(label, () => modal(label + "?", close => [
+            node("p", detail),
+            action("Confirm", () => {
+                update(data => setFight(data, change(data)));
+                close();
+            }, { primary: true })
+        ], { dismissLabel: "Cancel", focusDismiss: true }));
     }
 
     function combatScreen() {
@@ -1122,29 +1445,42 @@
         const fight = history?.present;
         if (!fight) {
             root.append(encounterPicker());
-            if (history?.future.length) root.append(action("Redo start combat", () => update(data => {
-                data.fight = S.redo(history);
+            if (history?.past.at(-1)?.label === "Clear combat") root.append(action("Undo clear combat", () => update(data => {
+                data.fight = S.restoreClearedCombat(history, data.hero);
             })));
+            if (history?.future.length) root.append(action("Redo start combat", () => update(data => setFight(data, S.redo(history)))));
             return;
         }
         const editable = fight.phase !== "finished";
-        const weaponChoices = fight.phase !== "roundStart" || fight.pending.length ? [] : fight.ranged ?
+        const weaponChoices = fight.warSuit || fight.phase !== "roundStart" || fight.pending.length ? [] : fight.ranged ?
             [action("Return to original loadout", () => step("Switch to original loadout", state => S.switchWeapon(state, null)))] :
             (fight.rangedChoice ? [fight.rangedChoice] : saved.hero.weapons.filter(item => item.kind.includes("(RANGED)")))
                 .map(item => action("Equip " + item.name, () =>
                     step("Equip " + item.name, state => S.switchWeapon(state, weaponWithPrint(item)))));
         const { hero, enemy } = fight;
         const maxHealth = S.combatHealthMax(history, saved.hero.maxHealth);
+        const heroLabel = fight.warSuit ? "War-suit" : "Hero";
+        const target = S.targetOf(fight, "enemy");
         const toolbar = section(enemy.name,
-            group("health-bars", healthBar("Hero", hero.health, maxHealth.hero), healthBar("Enemy", enemy.health, maxHealth.enemy)),
+            group("health-bars",
+                healthBar(heroLabel, hero.health, maxHealth.hero, statusMarkers(heroLabel, hero)),
+                healthBar("Enemy", enemy.health, maxHealth.enemy, statusMarkers(target.name, target, Boolean(enemy.targets)))),
+            group("row", confirmCombatAction("Restart combat", "Return to round one. Spent charges stay spent.",
+                data => S.restartCombat(data.fight, data.hero)),
+            confirmCombatAction("Clear combat", "Return to the encounter picker. You can undo this.",
+                data => S.clearCombat(data.fight))),
+            ...(enemy.targets && editable ? [group("row", ...enemy.targets.map((target, index) =>
+                action(target.name + " · " + target.health + "/" + target.maxHealth + " HP", () =>
+                    step("Target " + target.name, state => S.selectTarget(state, index), state => state),
+                { disabled: !target.health, primary: index === fight.targetIndex })))] : []),
             node("small", hero.stamina + " stamina · " + hero.spirit + " spirit · " + S.effectiveArmour(fight, "hero") + " armour"),
             ...(fight.elements.length ? [node("small", (fight.invocationName ? fight.invocationName + " · " : "Elements · ") +
                 fight.elements.join(", "))] : []));
         toolbar.classList.add("combat-toolbar");
         const navigation = group("row", action("Undo", () => update(data => {
-            data.fight = S.undo(history);
+            setFight(data, S.undo(history));
         }), { disabled: !history.past.length }), ...(history.future.length ? [action("Redo", () => update(data => {
-            data.fight = S.redo(history);
+            setFight(data, S.redo(history));
         }))] : []));
         toolbar.prepend(group("row combat-heading", toolbar.firstElementChild, navigation));
         const attacks = enemyAttackTable(enemy, fight.attackIndex);
@@ -1157,10 +1493,22 @@
             const manual = fight.abilities.filter(item => item.trigger === "manual");
             const controls = fold("Abilities and manual controls",
                 statusPanel("Hero", { ...fight.hero, armour: S.effectiveArmour(fight, "hero") }, "hero", editable),
-                statusPanel(fight.enemy.name, fight.enemy, "enemy", editable),
+                statusPanel(fight.enemy.name, { ...S.targetOf(fight, "enemy"), armour: fight.enemy.armour }, "enemy", editable),
                 group("row", action("Edit fight state", () => editFight(fight)), action("Apply counters", addCounter),
                     action("Apply damage", applyDamage),
-                    action("Add ability", addAbility)),
+                    action("Add ability", addAbility),
+                    ...(enemy.book === 2 && enemy.entry === 180 && fight.echoes ? [action("Dispel echo (" + fight.echoes + ")",
+                        () => step("Dispel echo", S.dispelEcho))] : []),
+                    ...["inventory", "codices"].map(key => action(key === "inventory" ? "Use item" : "Use codex",
+                        () => chooseSupply(fight, key), { disabled: fight.warSuit || fight.supplyUsed?.[key] === fight.round ||
+                            fight.prone || fight.broken || fight.phase === "roundStart" }))),
+                ...(S.canUseGraveAugment(fight, "graveMomentum") ? [action("Grave Momentum", () =>
+                    step("Grave Momentum", state => S.useGraveAugment(state, "graveMomentum")))] : []),
+                ...(S.canUseGraveAugment(fight, "graveResolve") ? [action("Grave Resolve", () => modal("Grave Resolve", close =>
+                    ["stamina", "spirit"].map(resource => action("Redirect damage to " + resource, () => {
+                        step("Grave Resolve · " + resource, state => S.useGraveAugment(state, "graveResolve", resource));
+                        close();
+                    }))))] : []),
                 ...manual.map(item => action(item.name, () => showAbility(item.name, null,
                     () => step(item.name, state => S.useAbility(state, item)), !S.available(fight, item)))));
             controls.open = manualControlsOpen;
@@ -1169,13 +1517,36 @@
             });
             root.append(controls);
         } else {
-            root.append(action("Retry encounter", () => step("Retry encounter", state => {
-                const initial = history.past.find(entry => entry.state?.phase === "roundStart")?.state;
-                if (!initial) throw Error("The original encounter is unavailable.");
-                for (const key of Object.keys(state)) delete state[key];
-                Object.assign(state, S.copy(initial));
-            })), encounterPicker());
+            const outcome = fight.outcome === "Defeat" ? enemy.resolution?.defeat : enemy.resolution?.victory;
+            if (outcome) root.append(section("Encounter outcome", node("p", outcome)));
+            const retries = enemy.resolution?.retries;
+            if (fight.outcome === "Defeat" && (retries == null || (fight.retries ?? 0) < retries)) {
+                root.append(action("Retry encounter", () => update(data => setFight(data, S.restartCombat(history, data.hero, true)))));
+            }
+            root.append(encounterPicker());
         }
+    }
+
+    function chooseSupply(fight, key) {
+        const items = fight.supplies?.[key] ?? saved.hero[key];
+        modal(key === "inventory" ? "Use inventory item" : "Use codex", close => {
+            const charged = items.map((item, index) => ({ item, index })).filter(({ item }) => item.uses > 0 || S.isPersistent(item));
+            if (!charged.length) return [node("p", "No items with uses remaining.")];
+            return charged.map(({ item, index }) => group("stack",
+                node("strong", item.name + " · " + (S.isPersistent(item) ? "Once per fight" : item.uses + (item.uses === 1 ? " use" : " uses"))),
+                ...(item.elements ? [node("small", item.elements)] : []),
+                ...S.gearTraits(item).map(trait => /^\(.+\)$/.test(trait.name) || trait.ruleText
+                    ? node("p", trait.ruleText || trait.name) : abilityLink(trait.name, item)),
+                action(S.supplyEffects(item).length || (key === "codices" && S.codexSpell(item)) ? "Use" : "Spend charge for manual effect", () => {
+                    if (!fight.supplies) step("Load carried supplies", state => {
+                        state.supplies = { inventory: S.copy(saved.hero.inventory), codices: S.copy(saved.hero.codices),
+                            stash: S.copy(saved.hero.stash ?? []), talismans: S.copy(saved.hero.talismans) };
+                        state.supplyUsed = {};
+                    }, state => state);
+                    step("Use " + item.name, state => S.useSupply(state, key, index), S.advanceActionRolls);
+                    close();
+                })));
+        });
     }
 
     function exportSave() {

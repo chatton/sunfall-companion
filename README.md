@@ -30,3 +30,34 @@ Run `bun test` after generating the catalog. Book 1 entry 74 is a starting point
 The prototype includes the hero sheet, four-book weapon and encounter lookup, dice and challenge rolls, and the core combat flow. During a fight, Undo and Redo restore saved state at each step, including recorded dice, passive effects, limited uses, and manual edits. The combat log shows the most recent steps.
 
 The extracted catalogs are candidates and still need review. The engine automates a subset of the printed weapon abilities and general combat rules. Use the manual ability or state controls for encounter-specific mechanics and gear effects that still need implementation. Read the original entry when the app flags special rules.
+
+## Combat audit
+
+The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 glossary definitions at their printed pages, including Grave Momentum and Grave Resolve. The debug app generates the six status icons from Book 1's Status Effects page (PDF p. 191). Combat displays each icon and its counter count under the appropriate health bar, with the condition name when the counters have triggered a lasting state.
+
+[Audit tests](tests/audit-combat.test.js) exercise Gale Guardian with Cuetzpal Spine, Blood Hunter with Espada de Dios, both checks of Tonalnan's Solar Flare, Xipe's skins, Yoatzin's two phase transitions, and Flesh Cloud with Tanglebow. They also exercise each of the six status thresholds on both sides and check undo and redo. [Weapon tests](tests/weapons.test.js) cover all 100 printed weapon cards and keep a named TODO for each outstanding printed weapon effect. [Encounter tests](tests/encounters.test.js) include both execution tests and catalog checks for encounter notes. A catalog check establishes which rule is indexed.
+
+### Local rules and interpretations
+
+| Source | Combat behavior |
+| --- | --- |
+| Book 1 §294, PDF p. 107, and Book 3 §521, PDF pp. 191–192 | Lunar Dance and Gourd Shard each pay 3 stamina for Silver Edge. Book 3's glossary at PDF p. 198 keeps its distinct 2-stamina rule for lookup. |
+| Book 1 §88, Book 2 §409, Book 3 §521, and Book 4 §165 | Side Swipe deals 2 damage through armour for each successful free evade check. Solar Flare can trigger it once for each successful check paid with a free evade. Multiple equipped sources of the same named trait share a trigger. |
+| Book 1 §432 and Book 2 §163, PDF pp. 57–58 | Equipped Grave Deceit and Drowner's Remorse prevent the first lethal hit and leave 1 health. Last Breath shares one use per combat across sources, including legacy passive records. Item healing is blocked after it triggers. |
+| Book 1 §190 and Book 2 §116 | Beast Fur lowers evade results by 1. Gloom Shade adds Dark to any invoked elements. |
+| Book 1 §406 and Book 4 §455 | On a successful Charged Assault, the next round's attack gains 2 damage. A skipped or missed attack lets the bonus expire. |
+| Book 4 §§100, 102 and Book 3 §§207, 436 | Death Cuts, Vine Shot, Barbed Bite and Spider Bite use local ranged card bypass rules. Book 3's glossary at PDF pp. 200 and 202 omits the explicit armour bypass for Barbed Bite and Spider Bite. Vine Shot modifies the first evade check attempted in the next round. Spider Bite rolls an extra d3 against an already poisoned opponent and respects the general limit on adding venom to poisoned targets. |
+| Book 4 §112 | Grafted Flesh permits a shield at +6 Might and reduces Arterial Snare to 2 stamina. Snare removes counters and leaves already-triggered conditions in effect. |
+| Book 4 §290, PDF p. 119, and glossary PDF p. 197 | The forge offerings add traits to a weapon or body armour. Grave Momentum counts the next two combat actions while Dark is active, including actions with zero cost. Grave Resolve lets the player choose the resource for the round and redirects post-armour loss up to the available pool. The books leave mixed payments and pool exhaustion open. Excess damage comes out of health. |
+| Book 3 §395, PDF p. 140, and hero sheet PDF p. 206 | The acquisition text grants Mind Drench to a weapon through Bitter Legacy. The hero sheet lists the name. The app preserves existing passive entries and directs players to apply the augment in Gear. |
+| Book 3 §283, PDF p. 100, and glossary PDF p. 200 | Twin Fangs keeps its printed 2d3+1. Ordinary d3 results add one bleed counter. A legal replacement such as Shadow Luck can produce a six and add another counter. |
+| Book 3 §426 and Book 4 §80 | Monkey Do's Kidney Shot applies to a parry in the following round. Obsidian Knuckles applies to the next parry. Both require using the weapon from the off hand. |
+| Book 2 §213 and §209 | Undertow's second packet is resolved after the next round and uses armour. Harmonic Cycles' damage choice also uses armour. The local rules grant additional damage without specifying armour bypass. |
+| Book 1 §§291, 406 and Book 4 §400 | Seeing Red's armour lasts for the fight. War Cry lowers the difficulty of that round's attack. Fallen Halo can be cast again if its ward is exhausted and the hero is still at or below 10 health. These durations and recast behavior follow the timing of the local rules. |
+| Book 2 §210, Book 3 §§418, 486, and Book 3 glossary PDF p. 200 | Blood Mark increases bleed threshold damage on either side. The description refers to the status effect generally. |
+
+### Remaining coverage
+
+[The open audit inventory](docs/combat-audit-gaps.tsv) lists the weapon TODOs, unautomated armour and talisman traits, inventory rules, codices, passives, augment effects, and printed variants that still need source checks. The independent audit indexed 139 encounters, 573 attack rows, and 350 notes. Encounter row and note counts do not establish correct behavior across every encounter and equipment combination. The six multi-round regression scenarios give execution evidence for the named interactions above.
+
+Fool's Glamour is a barter rule. Echo of Holding applies to narrative inventory loss. Echo of Knowing applies to challenge tests. Chipped Wealth grants an inventory reward after victory. Those require journal, barter, or reward handling when automated. Entries with no printed charge can still have passive combat behavior, such as First Strike on the carried Scaled Sheathe.

@@ -4,7 +4,7 @@
     const maxBytes = 16 * 1024 * 1024;
     const phases = new Set(["roundStart", "brokenRoll", "brokenDamage", "enemySelect", "defend", "defenceRoll",
         "enemyDamage", "applyEnemyDamage", "afterDefence", "attack", "attackRoll", "heroDamage",
-        "applyHeroDamage", "roundEnd", "recover", "nextRound", "finished"]);
+        "applyHeroDamage", "roundEnd", "recover", "nextRound", "finished", "reviewRoll"]);
     const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
     const string = value => typeof value === "string";
     const nonnegative = value => Number.isFinite(value) && value >= 0;
@@ -23,6 +23,7 @@
         return values.every(key => nonnegative(hero[key])) && lists.every(key => list(hero[key], string)) &&
             list(hero.weapons, weapon) && list(hero.invocations, invocation) &&
             ["talismans", "inventory", "codices", "journal"].every(key => list(hero[key], gear)) &&
+            (hero.stash == null || list(hero.stash, gear)) && (hero.attrition == null || nonnegative(hero.attrition)) &&
             (hero.armourItem == null || gear(hero.armourItem));
     }
 
@@ -43,6 +44,11 @@
             list(fight.loadout, item => item === null || weapon(item)) &&
             (fight.ranged == null || weapon(fight.ranged)) && (fight.rangedChoice == null || weapon(fight.rangedChoice)) &&
             list(fight.abilities, named) && list(fight.pending, record) && record(fight.usages) &&
+            (fight.supplies == null || (record(fight.supplies) && list(fight.supplies.inventory, gear) &&
+                list(fight.supplies.codices, gear) && (fight.supplies.stash == null || list(fight.supplies.stash, gear)) &&
+                (fight.supplies.talismans == null || list(fight.supplies.talismans, gear)))) &&
+            (fight.enemy.targets == null || (list(fight.enemy.targets, target => named(target) && fighter({ ...target, armour: 0 })) &&
+                Number.isInteger(fight.targetIndex) && Boolean(fight.enemy.targets[fight.targetIndex]))) &&
             (!fight.enemy.random || fight.enemy.actions.every(action => list(action.faces, Number.isInteger))) &&
             (fight.attackIndex == null || (Number.isInteger(fight.attackIndex) && !!fight.enemy.actions[fight.attackIndex]));
     }

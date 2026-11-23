@@ -1,0 +1,300 @@
+Family	Book	PDF page	Section	Source	Rule	Remaining work
+Weapon trait	1	173	490	WINDBLOWN OBSIDIAN	WIND BULLETS	Printed effect TODO
+Weapon action	1	178	502	WYRM PRONG	ENSNARE	Printed effect TODO
+Weapon trait	2	35	98	THE WHISPER	SHADOW LEAP	Printed effect TODO
+Weapon action	2	75	209	STAR OF THE AGES	CELESTIAL SCARS	Printed effect TODO
+Weapon trait	2	75	209	STAR OF THE AGES	ELEMENTAL FLUX	Printed effect TODO
+Weapon trait	2	89	250	HOWLING GUARD	FERAL COUNTER	Printed effect TODO
+Weapon trait	2	138	388	HOWLING GUARD	FERAL COUNTER	Printed effect TODO
+Weapon trait	2	155	431	AEGIS OF MU	SHELL SHOCK	Printed effect TODO
+Weapon trait	2	169	470	ANCIENT WHISPERS	SUNKEN ECHO	Printed effect TODO
+Weapon action	3	52	144	HAND OF THE FALSE SUN	SEARING SWING	Printed effect TODO
+Weapon action	3	135	380	LIGHTNING ROD	CRACKLING PROD	Printed effect TODO
+Weapon trait	3	149	417	TORCHBEARER	FIRE WALL	Printed effect TODO
+Weapon action	3	149	417	TORCHBEARER	IGNITION	Printed effect TODO
+Weapon action	3	153	426	MONKEY SAY	RISING UPPERCUT	Printed effect TODO
+Weapon action	3	163	457	BRINE HOOK	RIPTIDE	Printed effect TODO
+Weapon action	3	187	510	OUTER LIMITS	DISSONANT SLICE	Printed effect TODO
+Weapon action	3	191	521	ESPADA ROTA	MATADOR’S COUNTER	Printed effect TODO
+Weapon action	3	194	527	BLOODFANG CANE	ENTRAPMENT	Printed effect TODO
+Weapon action	4	16	37	CEMICAN	FANGED ABYSS	Printed effect TODO
+Weapon trait	4	73	180	AVARICE HOARD	RESILIENT	Printed effect TODO
+Weapon trait	4	73	180	AVARICE HOARD	CHIPPED WEALTH	Post-victory inventory reward
+Weapon action	4	157	385	SANGUINE GRASP	BLOOD BURST	Printed effect TODO
+Weapon trait	4	162	400	CRACKED DARKSTONE	DARK FATE	Printed effect TODO
+Armour trait	1	87	235	BLEAK LEATHERS	CHEAP SHOT	Manual or partial combat effect
+Armour trait	2	51	146	SERPENTSCALE JERKIN	RESILIENT	Manual or partial combat effect
+Armour trait	2	51	146	SERPENTSCALE JERKIN	CHARM	Manual or partial combat effect
+Armour trait	2	89	250	ASHEN PADDING	ASH CLOUD	Manual or partial combat effect
+Armour trait	2	89	250	ASHEN PADDING	REBOUND (WIND)	Manual or partial combat effect
+Armour trait	2	118	333	MIREHEART BARK	WATERY GRAVE (WATER)	Manual or partial combat effect
+Armour trait	2	138	388	ASHEN PADDING	ASH CLOUD	Manual or partial combat effect
+Armour trait	2	138	388	ASHEN PADDING	REBOUND (WIND)	Manual or partial combat effect
+Armour trait	3	18	48	CRIMSON CARAPACE	THRIVING GROWTH (WATER)	Manual or partial combat effect
+Armour trait	3	18	48	CRIMSON CARAPACE	WEEPING SAP (WATER)	Manual or partial combat effect
+Armour trait	3	149	418	SECOND SKIN	PURIFICATION	Manual or partial combat effect
+Armour trait	3	149	418	SECOND SKIN	TENACIOUS	Manual or partial combat effect
+Armour trait	3	157	442	HUNAPUH’S MIRROR	POLISHED PLATE	Manual or partial combat effect
+Armour trait	3	157	442	HUNAPUH’S MIRROR	TWIN STRIKE (WIND)	Manual or partial combat effect
+Armour trait	3	158	443	RUSTED CORAZA	DEFLECTION	Manual or partial combat effect
+Armour trait	3	158	443	RUSTED CORAZA	RESILIENT	Manual or partial combat effect
+Armour trait	3	170	475	BLOODFEATHER HARNESS	HOWLER’S DEFIANCE (FIRE)	Manual or partial combat effect
+Armour trait	3	170	475	BLOODFEATHER HARNESS	LAST STAND	Manual or partial combat effect
+Armour trait	4	183	442	CASTILIAN LION-GUARD	ASCENDANT GUARD	Manual or partial combat effect
+Talisman trait	1	27	53	TITAN’S HEART	MOUNTAIN SKIN	Manual or partial combat effect
+Talisman trait	1	46	111	SHADOW HEART	POUNCE	Manual or partial combat effect
+Talisman trait	1	48	117	TALOC MASK	SPELLBIND	Manual or partial combat effect
+Talisman trait	1	74	199	XOCHI’S JUDGEMENT	STONING	Manual or partial combat effect
+Talisman trait	1	93	252	PALESTONE STRENGTH	FORTITUDE	Manual or partial combat effect
+Talisman trait	1	110	302	XIUH’S EYE	FLAME SHIELD (FIRE)	Manual or partial combat effect
+Talisman trait	1	150	422	AFTERLIFE CHARM	CHARM	Manual or partial combat effect
+Talisman trait	1	159	451	PATHFINDER’S WAY	CHARM	Manual or partial combat effect
+Talisman trait	1	167	474	PATLI’S SORROW	BLOOD TITHE	Manual or partial combat effect
+Talisman trait	2	18	46	ROSARY OF THE MARTYR	LEAP OF FAITH	Manual or partial combat effect
+Talisman trait	2	53	149	SILENT WITNESS	UNSPOKEN WILL	Manual or partial combat effect
+Talisman trait	2	79	221	ROSARY OF THE MARTYR	LEAP OF FAITH	Manual or partial combat effect
+Talisman trait	2	115	324	SPIRAL OF BALANCE	EQUILIBRIUM	Manual or partial combat effect
+Talisman trait	2	117	329	SIGIL OF CORTÉS	CAPTAIN’S FAVOUR	Manual or partial combat effect
+Talisman trait	2	117	329	SIGIL OF CORTÉS	FATED HERO	Manual or partial combat effect
+Talisman trait	2	128	360	BLOODFIRE	CONFLAGRATION (2D6, FIRE)	Manual or partial combat effect
+Talisman trait	2	129	362	FACE OF CHRONOS	TEMPORAL SHIFT	Manual or partial combat effect
+Talisman trait	3	4	3	GARLAND OF CEREMONY	RENEWAL	Manual or partial combat effect
+Talisman trait	3	14	34	DARKWATER PENDANT	CHEAP SHOT	Manual or partial combat effect
+Talisman trait	3	14	34	DARKWATER PENDANT	SHADOW LEAP	Manual or partial combat effect
+Talisman trait	3	37	105	ENTOMBED OBLIVION	CONSUME	Manual or partial combat effect
+Talisman trait	3	37	105	ENTOMBED OBLIVION	SHADOW CLONE (DARK)	Manual or partial combat effect
+Talisman trait	3	58	161	SOUL-RIPPED DISC	ASCENSION	Manual or partial combat effect
+Talisman trait	3	72	197	ERRANT SEEKER	ELEMENTAL FLUX	Manual or partial combat effect
+Talisman trait	3	72	197	ERRANT SEEKER	HUNTER’S MARK	Manual or partial combat effect
+Talisman trait	3	110	309	DARKWATER PENDANT	CHEAP SHOT	Manual or partial combat effect
+Talisman trait	3	110	309	DARKWATER PENDANT	SHADOW LEAP	Manual or partial combat effect
+Talisman trait	3	147	413	SOULS UNBOUND	TWIN RESOLVE	Manual or partial combat effect
+Talisman trait	3	147	413	SOULS UNBOUND	WIND BULLETS (WIND)	Manual or partial combat effect
+Talisman trait	3	155	436	BLIGHTED SPINNERET	INFECTION (EARTH)	Manual or partial combat effect
+Talisman trait	3	155	436	BLIGHTED SPINNERET	SPLINTERED WEB (EARTH)	Manual or partial combat effect
+Talisman trait	3	192	522	DRUMMER’S BONE	PERFECT BEAT	Manual or partial combat effect
+Talisman trait	3	192	522	DRUMMER’S BONE	RHYTHMIC STRIKE	Manual or partial combat effect
+Talisman trait	4	16	35	LUMINAR’S PENDANT	MIDNIGHT PURGE (WATER)	Manual or partial combat effect
+Talisman trait	4	16	35	LUMINAR’S PENDANT	MIND WELL (WATER)	Manual or partial combat effect
+Talisman trait	4	16	35	LUMINAR’S PENDANT	MOON SPIKE	Manual or partial combat effect
+Talisman trait	4	27	67	SWALLOWED SUN	ECLIPSE (4D3+1)	Manual or partial combat effect
+Talisman trait	4	27	67	SWALLOWED SUN	FIRE AURA (FIRE)	Manual or partial combat effect
+Talisman trait	4	27	67	SWALLOWED SUN	PURGING CHARM	Manual or partial combat effect
+Talisman trait	4	47	117	BONE OF RUNNING SKIES	SCATTERED RAIN (WIND)	Manual or partial combat effect
+Talisman trait	4	47	117	BONE OF RUNNING SKIES	STORM SHOT (WIND)	Manual or partial combat effect
+Talisman trait	4	75	184	CHITTERBONE CHARM	AGILE SNIPER	Manual or partial combat effect
+Talisman trait	4	85	209	JADE SPIDERS	CONSUME	Manual or partial combat effect
+Talisman trait	4	85	209	JADE SPIDERS	RAVENOUS SWARM	Manual or partial combat effect
+Talisman trait	4	102	253	GRAVEROBBER’S RING	DAGGER FLURRY	Manual or partial combat effect
+Talisman trait	4	174	425	THE FIRST SPARK	ELDER’S FORESIGHT	Manual or partial combat effect
+Codex	1	141	393	CHARRED CODEX	FLAME SHIELD	Manual or partial item effect
+Codex	1	173	489	BLAZING CODEX	FIRE WALL	Manual or partial item effect
+Codex	2	61	173	CHARRED PALMETO	FIRE WALL	Manual or partial item effect
+Codex	4	55	135	GLUTTON’S FLESH	STOLEN HUNGER (WATER)	Manual or partial item effect
+Codex	4	112	273	ANGERED PITCH	CRACKLING SHIELD	Manual or partial item effect
+Codex	4	131	318	BRITTLE PAPERS	BOON OF WIND	Manual or partial item effect
+Codex	4	131	318	GLACIAL STONE	FROST EDGE	Manual or partial item effect
+Codex	4	158	389	WHISPERS OF ASH	CINDER DASH	Manual or partial item effect
+Inventory	1	41	95	WATER CHARM	(WATER IS ADDED TO ANY / INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	1	46	108	JADE AND OPAL BEADS	WIND BULLETS (WIND)	Manual or partial item effect
+Inventory	1	49	118	JADE PETALS	(ADD 2 TO A WILL / CHALLENGE CHECK)	Manual or partial item effect
+Inventory	1	50	121	BLOOD OIL	(GIVE A COMBAT MOVE BLEED FOR ONE COMBAT)	Manual or partial item effect
+Inventory	1	56	143	AMANITA CAPS	(GIVE A COMBAT MOVE / BLEED FOR ONE COMBAT)	Manual or partial item effect
+Inventory	1	73	197	JADE AND OPAL BEADS	WIND BULLETS (WIND)	Manual or partial item effect
+Inventory	1	81	219	EXPLORER’S JOURNAL	PICTOGRAPHY TALENT	Talent acquisition
+Inventory	1	103	284	LAVA CHARM	(FIRE AND EARTH ARE ADDED TO / ANY INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	1	121	334	EARTH CHARM	(EARTH IS ADDED TO ANY / INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	1	160	454	WATER CHARM	(WATER IS ADDED TO ANY / INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	1	169	479	WATER CHARM	(WATER IS ADDED TO ANY / INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	2	8	15	BROTULA ROE	(GAIN THE INSIGHT TALENT / ONCE PER USE)	Manual or partial item effect
+Inventory	2	22	61	OBSIDIAN FIGURINE	(SUCCEED AT ANY / CHALLENGE CHECK)	Manual or partial item effect
+Inventory	2	26	71	JADE PETALS	(ADD 2 TO A WILL / CHALLENGE CHECK)	Manual or partial item effect
+Inventory	2	32	88	MATTILA’S EYE	IMPROVED CONCENTRATION	Manual or partial item effect
+Inventory	2	33	92	BURN OIL	(GIVE A WEAPON +1 DAMAGE / FOR ONE COMBAT)	Manual or partial item effect
+Inventory	2	33	92	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
+Inventory	2	34	95	BLIGHTFLY EGGS	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
+Inventory	2	47	131	SIREN’S SONG	CHARM	Manual or partial item effect
+Inventory	2	47	131	ORDER OF DEATH	EXECUTION	Manual or partial item effect
+Inventory	2	49	136	STEEL MORION	GLANCING BLOW	Combat, narrative, or acquisition timing to verify
+Inventory	2	51	146	SACRED SALTS	PURIFICATION	Manual or partial item effect
+Inventory	2	82	227	BLIGHTFLY EGGS	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
+Inventory	2	98	278	CAPTAIN’S CAPE	FLOURISH	Combat, narrative, or acquisition timing to verify
+Inventory	2	106	300	SERPENT’S TONGUE	(ADD 2 TO ANY / CHALLENGE CHECK ROLL)	Manual or partial item effect
+Inventory	2	118	333	WETLAND CHARM	(WATER AND EARTH ARE ADDED / TO ANY INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	2	133	374	PHOENIX EMBERS	FIRE AURA	Manual or partial item effect
+Inventory	2	137	383	WATER CHARM	(WATER IS ADDED TO ANY / INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	2	148	412	TOXIC POWDER	POISON CLOUD	Manual or partial item effect
+Inventory	3	11	25	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Manual or partial item effect
+Inventory	3	22	60	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Manual or partial item effect
+Inventory	3	23	63	CROAKER’S MAW	POISON CLOUD	Manual or partial item effect
+Inventory	3	26	72	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
+Inventory	3	33	90	AMBER VESSEL	PRESERVATION	Manual or partial item effect
+Inventory	3	92	256	GOLDEN BOUGH	SPIRIT ROOTS	Manual or partial item effect
+Inventory	3	95	265	INKING SET	TRANSCRIBE	Manual or partial item effect
+Inventory	3	106	299	LAST BULLET	ONE SHOT	Manual or partial item effect
+Inventory	3	122	342	POWDER ROLL	FLASH IN THE PAN	Manual or partial item effect
+Inventory	3	122	342	SPARKING FLINT	TRIGGER HAPPY	Combat, narrative, or acquisition timing to verify
+Inventory	3	124	349	LAST BULLET	ONE SHOT	Manual or partial item effect
+Inventory	3	127	354	EARTH CHARM	(EARTH IS ADDED TO ANY / INVOCATION YOU CAST)	Manual or partial item effect
+Inventory	3	135	380	THUNDER SCALES	CHAIN LIGHTNING	Manual or partial item effect
+Inventory	3	161	450	VOLATILE MIX	FICKLE FATES	Manual or partial item effect
+Inventory	3	161	450	VOMITING FROG	(REROLL ANY/ALL DAMAGE DICE. / APPLY 2 VENOM TO YOUR HERO)	Manual or partial item effect
+Inventory	3	165	462	GUARDIAN’S EYE	WATCHFUL GAZE	Manual or partial item effect
+Inventory	3	166	465	MOON BOWL	MOON’S REFLECTION	Combat, narrative, or acquisition timing to verify
+Inventory	3	166	466	STEEL MORION	GLANCING BLOW	Combat, narrative, or acquisition timing to verify
+Inventory	3	169	472	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Manual or partial item effect
+Inventory	3	195	529	MARSHLAND FETISH	BOG WARD	Combat, narrative, or acquisition timing to verify
+Inventory	4	13	25	TEARS OF THE SKY-FATHER	STORM BULLETS (WIND)	Manual or partial item effect
+Inventory	4	20	48	SORCERER’S TEAR	CURSED EYE	Combat frost automated; inventory permanence is recorded manually
+Inventory	4	48	120	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
+Inventory	4	72	179	EMBER RING	(ADD FIRE TO ANY / INVOCATION YOU CAST)	Combat, narrative, or acquisition timing to verify
+Inventory	4	73	180	EVERBRIGHT GEMS	FOOL’S GLAMOUR	Barter
+Inventory	4	82	203	MOON-TOUCHED RELIC	TIDAL POOL (2D6+3, WATER)	Manual or partial item effect
+Inventory	4	121	295	BURN OIL	(GIVE A WEAPON +1 DAMAGE / FOR ONE COMBAT)	Manual or partial item effect
+Inventory	4	133	322	CARRION GNATS	GNAT SWARM	Manual or partial item effect
+Inventory	4	133	322	WEBBED SPORES	POX FUNGUS	Manual or partial item effect
+Inventory	4	149	363	DROWNED SALTS	STINGING STUPOR	Combat, narrative, or acquisition timing to verify
+Inventory	4	149	363	SHAMAN’S NOSE-RING	STORM CALLER	Combat, narrative, or acquisition timing to verify
+Inventory	4	149	363	MUISCA TUNJO	GOLDEN GLAMOUR	Combat, narrative, or acquisition timing to verify
+Inventory	4	150	365	SINGING WHETSTONE	(GIVE A WEAPON +1 DAMAGE / FOR ONE COMBAT)	Manual or partial item effect
+Inventory	4	150	365	WITCHFINDER’S BRACE	QUICKDRAW	Combat, narrative, or acquisition timing to verify
+Augment	2	50	141	SORROW CHORD	TENACIOUS	Manual or partial combat effect
+Augment	2	91	255	SHADOW MANE	FEROCITY	Manual or partial combat effect
+Augment	2	176	487	VULTURE FEATHERS	SCAVENGE	Manual or partial combat effect
+Augment	2	181	501	PHOENIX FEATHER	FIRE AURA	Manual or partial combat effect
+Augment	3	107	303	MOONSICK FRENZY	MOONSICK FRENZY	Manual or partial combat effect
+Augment	3	123	347	RESONANT CORE	RESONANCE	Manual or partial combat effect
+Augment	3	163	458	UNDERTIDE SHARD	PURGING CHARM	Manual or partial combat effect
+Augment	3	174	486	GIBBOUS HEART	BLOOD MARK	Manual or partial combat effect
+Augment	3	178	492	VAMPIRIC HIDE	PERFECT BEAT	Manual or partial combat effect
+Augment	3	189	514	FUNGAL BLOOM	SPORES	Manual or partial combat effect
+Augment	4	37	93	SIEGEBREAKER	OBSIDIAN RAM	Manual or partial combat effect
+Augment	4	125	301	UMBRAL SPINE	RIME GUARD	Manual or partial combat effect
+Augment	4	167	410	PLUMED MANTLE	SENTINEL’S FLIGHT	Manual or partial combat effect
+Hero-sheet passive	3	89	248	Hero sheet	Artificer Arm	Manual or partial combat effect
+Hero-sheet passive	2	73	206	Hero sheet	Awakened Vigour	Manual or partial combat effect
+Hero-sheet passive	4	139	335	Hero sheet	Beyond the Grave	Manual or partial combat effect
+Hero-sheet passive	4	90	221	Hero sheet	Blood Stoked	Manual or partial combat effect
+Hero-sheet passive	4	20	48	Hero sheet	Cursed Eye	Combat frost automated; inventory permanence is recorded manually
+Hero-sheet passive	4	47	118	Hero sheet	Darkling Wretch	Manual or partial combat effect
+Hero-sheet passive	3	183	501	Hero sheet	Divine Destiny	Manual or partial combat effect
+Hero-sheet passive	4	181	439	Hero sheet	Echo of Holding	Narrative inventory loss
+Hero-sheet passive	4	181	439	Hero sheet	Echo of Knowing	Challenge test
+Hero-sheet passive	4	181	439	Hero sheet	Echo of Stillness	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	Glyph: Adept	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	Glyph: Diviner	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	Glyph: Stalker	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	Glyph: Tides	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	Glyph: Worker	Manual or partial combat effect
+Hero-sheet passive	3	38	107	Hero sheet	Lashed by Fire	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	M Glyph: Predator	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	M Glyph: Reflection	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	M Glyph: Wisdom	Manual or partial combat effect
+Hero-sheet passive	3	130	365	Hero sheet	Memory of Light	Manual or partial combat effect
+Hero-sheet passive	3	168	469	Hero sheet	Mictlan Curse	Manual or partial combat effect
+Hero-sheet passive	3	83	230	Hero sheet	Moon Limb	Combat frost automated; permanent spirit gain is recorded manually
+Hero-sheet passive	4	30	74	Hero sheet	Scar of Sacrifice	Manual or partial combat effect
+Hero-sheet passive	4	165	407	Hero sheet	Shadow Luck	Manual or partial combat effect
+Hero-sheet passive	3	122	343	Hero sheet	Shattered Soul	Manual or partial combat effect
+Hero-sheet passive				Hero sheet	Spirit Talk	Manual or partial combat effect
+Hero-sheet passive	4	128	307	Hero sheet	Starlit Champion	Manual or partial combat effect
+Hero-sheet passive	3	56	155	Hero sheet	Tidebrand	Manual or partial combat effect
+Hero-sheet passive	3	145	406	Hero sheet	Zealous Fire	Manual or partial combat effect
+Indexed rule text	1	192	516	3 stamina	Blind Rage	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	2 stamina	Bludgeon	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	3 stamina	Blunt Head	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	2 stamina	Brine	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	2 stamina	Brittle Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	2 stamina	Double Jab	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	5 stamina	Heaven’s Fall	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	4 spirit, ms	Mountain Skin	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	192	516	2 stamina	Nimble Blade	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	3 stamina	Overswing	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	1 stamina	Pensive Strike	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	3 stamina	Piercing	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	2 stamina	Puncture	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	1 evade	Savage Counter	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	3 stamina	Silver Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	193	516	3 stamina	Skewer	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	194	516	5 spirit, ms	Mountain Skin	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	194	516	2 spirit, cs	Poison Shot	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	194	516	2 spirit, cs	Storm Claw	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	194	516	1 spirit, cs	Uplift	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	194	516	2 spirit, ms	Wind Rush	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	195	516	-	Blood Tithe	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	195	516	-	Crimson Swipe	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	195	516	-	Insulated	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	195	516	-	Seeing Red	Compare this printed variant with the matching runtime rule
+Indexed rule text	1	195	516	-	Snagged	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	185	502	3 stamina	Bleeding Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	185	502	3 stamina	Lightning Whip	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	185	502	3 stamina	Midnight Kiss	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	185	502	3 stamina	Overswing	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	186	502	3 stamina	Skewer	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	186	502	3 stamina	Slashing Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	186	502	2 stamina	Surging Dash	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	186	502	3 spirit, cs	Crimson Arcs	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	3 spirit, cs	Eye Storm	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	2 spirit, cs	Faithful Guard	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	5 spirit, ms	Fire Aura	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	3 spirit, cs	Lingering Grief	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	4 spirit, ms	Mountain Skin	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	3 spirit, cs	Night Shards	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	3 spirit, ms	Stone Skin	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	187	502	3 spirit, cs	Tidal Harvest	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	188	502	3 spirit, cs	Viper’s Sting	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	188	502	2 spirit, ms	Wind Rush	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	188	502	-	Blood Mark	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	188	502	-	Dual Wield	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	189	502	-	Ferocity	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	190	502	-	Scavenge	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	190	502	-	Snagged	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	190	502	-	Spirit Drain	Compare this printed variant with the matching runtime rule
+Indexed rule text	2	190	502	-	Tenacious	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	177	490	-	Tenacious	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	3 stamina	Biting Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	3 stamina	Bleeding Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	3 stamina	Ember Shards	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	4 stamina	Feathered Gale	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	3 stamina	Flawless Skewer	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	2 stamina	Relentless Stagger	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	197	530	1 stamina + 1 spirit	Reposition	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	198	530	1 evade	Savage Counter	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	198	530	2 stamina	Silver Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	198	530	4 spirit, cs	Black Lightning	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	198	530	3 spirit, cs	Bleeding Mind	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	199	530	3 spirit, ms	Grounding	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	199	530	4 spirit, cs	Moonsick Frenzy	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	199	530	4 spirit, cs	Poison Lash	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	199	530	4 spirit, ms	Ripple Guard	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	200	530	3 spirit, ms	Spirited Missiles	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	200	530	-	Spores	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	200	530	4 spirit, cs	Striking Visage	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	200	530	-	Blood Mark	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	200	530	-	Blood Shot	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	200	530	-	Debilitating Shot	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	201	530	-	Dual Wield	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	201	530	-	Last Stand	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	201	530	-	Mind Drench	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	201	530	-	Nature’s Sting	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	201	530	-	Perfect Beat	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	201	530	-	Purging Charm	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	202	530	-	Resonance	Compare this printed variant with the matching runtime rule
+Indexed rule text	3	202	530	-	Tenacious	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	193	460	4 stamina	Arterial Snare	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	193	460	4 stamina	Crimson Skull-Head	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	193	460	2 stamina	Crystal Edge	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	193	460	4 stamina	Spinning Slash	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	194	460	4 spirit, cs	Earth Fall	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	194	460	5 spirit, ms	Fire Aura	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	194	460	3 spirit, ms	Gnawing Hands	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	195	460	3 spirit, cs	Stone Breaker	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	195	460	2 spirit, cs	Storm Claw	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	195	460	2 spirit, ms	Wind Rush	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	196	460	-	Dual Wield	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	197	460	-	Grafted Flesh	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	197	460	-	Obsidian Ram	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	197	460	-	Purging Charm	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	197	460	-	Rime Guard	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	198	460	-	Sentinel’s Flight	Compare this printed variant with the matching runtime rule
+Indexed rule text	4	198	460	-	Shadow Luck	Compare this printed variant with the matching runtime rule

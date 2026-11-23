@@ -62,13 +62,23 @@ dialog::backdrop { background: #0009; }
 .enemy-attacks th small { display: block; padding-left: .2rem; }
 .enemy-attacks .attack-name { min-height: 38px; padding: .15rem .2rem; border: 0; background: transparent; color: var(--accent); text-align: left; }
 .health-bars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
-.health-meter { display: grid; gap: .2rem; }
+.health-meter { display: grid; align-content: start; gap: .25rem; }
 .health-track { position: relative; height: 1.55rem; }
 .health-track progress { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 100%; overflow: hidden; background: #372222; border: 1px solid #704141; border-radius: 7px; }
 .health-track progress::-webkit-progress-bar { background: #372222; }
 .health-track progress::-webkit-progress-value { background: #a93139; }
 .health-track progress::-moz-progress-bar { background: #a93139; }
 .health-value { position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff8eb; }
+.status-group { display: grid; gap: .2rem; }
+.status-markers { display: flex; flex-wrap: wrap; gap: .25rem; }
+.status-marker {
+    display: inline-flex; align-items: center; gap: .25rem; padding: .13rem .35rem .13rem .15rem;
+    border: 1px solid var(--line); border-radius: 1rem; background: #171b19;
+    font-size: .8rem; font-weight: 650; line-height: 1; white-space: nowrap;
+}
+.status-icon { width: 1.4rem; height: 1.4rem; flex: none; border-radius: 50%; }
+.status-count { font-variant-numeric: tabular-nums; }
+.status-active { border-color: var(--accent); color: var(--accent); }
 .round-flow { display: grid; gap: .7rem; }
 .combat-flow { display: grid; gap: .65rem; padding: 0 0 0 1rem; margin-left: .4rem; list-style: none; border-left: 2px solid var(--line); }
 .flow-step { position: relative; display: grid; gap: .4rem; padding: .7rem; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; }

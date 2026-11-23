@@ -1,4 +1,5 @@
 """Extract candidate item cards and encounter tables from local Sunfall PDFs."""
+import base64
 import json
 import re
 import subprocess
@@ -7,7 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CARD = re.compile(r"([A-Z][A-ZÀ-ÖØ-Þ’' .,-]+?)\s+\(([12])H\)$")
-GEAR = re.compile(r"TYPE:\s*(ARMOUR|TALISMAN|INVENTORY?|CODEX)(?:\s+\(([^)]+)\))?")
+GEAR = re.compile(r"TYPE:\s*(ARMOUR|TALISMAN|INVENTORY?|CODEX|AUGMENT)(?:\s+\(([^)]+)\))?")
+GEAR_CLASSES = {"ARMOUR": "armour", "TALISMAN": "talismans", "CODEX": "codices", "AUGMENT": "augments"}
 INVOCATION = re.compile(r"INVOCATION OF [A-Z ]+")
 INVOCATION_ELEMENTS = {
     "THE FIRE STORM": "wind, fire", "FIRE": "fire", "WIND": "wind",
@@ -18,14 +20,37 @@ INVOCATION_ELEMENTS = {
     "THE MAELSTROM": "wind, water", "THE GRAVE TIDE": "wind, water, dark",
     "THE DAMNED": "wind, earth, dark", "THE BLOOD TIDE": "wind, water, dark",
 }
-ABILITY = re.compile(r"\s*(?:@\s*)?([A-ZÀ-ÖØ-Þ][\w’' &–-]*(?:[ :][\w’'&–-]+){0,8})\s+\(([-–—]|\*+|\d+\s+(?:stamina|spirit)(?:,\s*(?:ms|cs))?)\):\s*(\S.*)")
+ABILITY = re.compile(r"\s*(?:@\s*)?([A-ZÀ-ÖØ-Þ][\w’' &–-]*(?:[ :][\w’'&–-]+){0,8})\s+"
+                     r"\(([-–—]|\*+|weapon|armour|\d+\s+(?:stamina|spirit|health|evades?)"
+                     r"(?:,\s*(?:ms|cs)|(?:,\s*|\s+\+\s+)\d+\s+(?:stamina|spirit|health|evades?))*)\):\s*(\S.*)")
 PLACE_HEADING = re.compile(r"(?:following|discovered).*places? of interest.*:", re.IGNORECASE)
+ENTRY = re.compile(r" {35,}\d{1,3}\s*")
 PLACE_CARD = re.compile(r"([A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ’' -]*?)\s+(\d{1,3})(?=\s{2,}|\s*$)")
 TABLE = re.compile(r"(ORDER|D6 ROLL)\s+ATTACK\s+PARRY\s+EVADE\s+DAMAGE")
-TOTALS = re.compile(r"DEFEN[CS]E\s*:?\s*(\d+).*?ARMOU?R\s*:?\s*([\d–-]+).*?HEALTH\s*:?\s*(\d+)")
-ROW = re.compile(r"(\S.*?)\s{2,}([\d–—-]+)\s{2,}([\d–—-]+)\s{2,}(\S.*)")
+TOTALS = re.compile(r"DEFEN[CS]E\s*:?\s*(\d+).*?ARMOU?R\s*:?\s*(\d+|[–-]|\(\*+\)).*?"
+                    r"HEALTH\s*:?\s*(\d+(?:\s*/\s*\d+)*|\(\*+\))")
+NOTE = re.compile(r"\s*@\s*(.+?)(?:\s+\((\*+)\))?\s*:\s*(.*)")
+ROW = re.compile(r"(\S.*?)\s{2,}([\d–—-]+)\s{2,}([\d/–—-]+)\s{2,}(\S.*)")
 DICE = re.compile(r"\b\d+D\d+(?:\s*[+-]\s*\d+)?\b")
 SHEETS = (196, 191, 203, 199)
+
+# Book 1 v1.0, PDF page 191, Status Effects. Coordinates are in PDF points.
+STATUS_ICON_CENTRES = dict(bleed=126, curse=198, drenched=270, frost=342, lightning=414, venom=486)
+STATUS_ICON_Y = 170
+STATUS_ICON_RADIUS = 29
+
+
+def status_icons(pdf):
+    icons = {}
+    scale = 2
+    for name, x in STATUS_ICON_CENTRES.items():
+        image = subprocess.check_output([
+            "pdftoppm", "-f", "191", "-l", "191", "-r", str(72 * scale), "-png", "-singlefile",
+            "-x", str((x - STATUS_ICON_RADIUS) * scale), "-y", str((STATUS_ICON_Y - STATUS_ICON_RADIUS) * scale),
+            "-W", str(2 * STATUS_ICON_RADIUS * scale), "-H", str(2 * STATUS_ICON_RADIUS * scale), str(pdf)
+        ])
+        icons[name] = "data:image/png;base64," + base64.b64encode(image).decode("ascii")
+    return icons
 
 
 def cells(line):
@@ -48,14 +73,19 @@ def gear_card(lines, index, start, label, book, page, entry):
         return None
     item = dict(name=name, book=book, page=page, entry=entry, elements=match[2] or "",
                 uses=0, barter=0, armour=0, health=0, details=[])
+    if match[1] == "TALISMAN":
+        item["gearType"] = "talisman"
     for line in lines[index + 1:index + 8]:
         value = nearest(line, center)
         if not value or "TYPE:" in value or not (value.isupper() or value.startswith("x")):
             break
         if amount := re.fullmatch(r"[xX]\s*(\d+)\s+USES?", value):
             item["uses"] = int(amount[1])
-        elif amount := re.fullmatch(r"\+?(\d+)\s+(BARTER|ARMOUR|HEALTH)", value):
-            item[amount[2].lower()] = int(amount[1])
+        elif value == "(PERSISTENT)":
+            item["persistent"] = True
+        elif re.fullmatch(r"(?:\+?\d+\s+(?:BARTER|ARMOUR|HEALTH)\s*)+", value):
+            for amount, stat in re.findall(r"\+?(\d+)\s+(BARTER|ARMOUR|HEALTH)", value):
+                item[stat.lower()] = int(amount)
         else:
             item["details"].append(value)
     return item
@@ -96,7 +126,8 @@ def ability_rule(lines, index, match, book, page, entry):
 
 
 def weapon(lines, index, start, label, book, page, entry):
-    name, hands = CARD.fullmatch(label).groups()
+    card = CARD.fullmatch(label)
+    name, hands = card.groups() if card else (label, 1)
     center = start + len(label) / 2
     columns = [nearest(line, center) for line in lines[index + 1:index + 9]]
     if not columns or not columns[0].startswith("TYPE:"):
@@ -130,16 +161,70 @@ def weapon(lines, index, start, label, book, page, entry):
                 book=book, page=page, entry=entry)
 
 
-def encounter(lines, index, book, page, entry):
+def enemy_notes(lines):
+    notes = []
+    separated = False
+    for line in lines:
+        text = line.strip()
+        if ENTRY.fullmatch(line) or TABLE.search(line) or re.match(r"If you are (?:victorious|defeated)|If you win", text):
+            break
+        if re.match(r"BOOK \d", text):
+            continue
+        if match := NOTE.fullmatch(line):
+            notes.append(dict(name=match[1], marker=match[2], text=match[3]))
+            separated = False
+        elif not text:
+            separated = True
+        elif notes and text and not text.startswith("@"):
+            if separated and (not text[0].islower() or notes[-1]["text"].endswith((".", "?", "!", ")"))):
+                break
+            notes[-1]["text"] += " " + text
+            separated = False
+    return notes
+
+
+def enemy_resolution(lines):
+    outcome = []
+    for line in lines:
+        text = line.strip()
+        if ENTRY.fullmatch(line) or TABLE.search(line):
+            break
+        if re.match(r"If you are (?:victorious|defeated)|If you win|Once .*reduced to \d+ (?:health )?or less, turn to", text):
+            outcome.append(text)
+        elif outcome and (not text or re.match(r"BOOK \d", text)):
+            break
+        elif outcome:
+            outcome.append(text)
+    text = " ".join(outcome)
+    match = re.search(r"\b(If you are defeated|Otherwise)\b", text)
+    victory = text[:match.start()].strip() if match else text
+    defeat = text[match.start():].strip() if match else ""
+    retries = None
+    if re.match(r"If you are defeated, (?:turn to|you must turn to) \d+\.?$", defeat):
+        retries = 0
+    if count := re.search(r"may repeat the combat (one|two|three) more times?", defeat, re.I):
+        retries = {"one": 1, "two": 2, "three": 3}[count[1].lower()]
+    threshold = re.match(r"Once .*reduced to (\d+) (?:health )?or less, turn to", victory)
+    return {"victory": victory, "defeat": defeat, "retries": retries,
+            **({"stopHealth": int(threshold[1])} if threshold else {})}
+
+
+def encounter(lines, index, book, page, entry, continuation):
     header = TABLE.search(lines[index])
     preceding = next((line.strip() for line in reversed(lines[:index]) if line.strip()), "")
     if not preceding or not preceding.isupper():
         return None
     actions = []
+    phases = [0]
     random = header[1] == "D6 ROLL"
-    for line in lines[index + 1:index + 18]:
+    for offset, line in enumerate(lines[index + 1:index + 23], index + 1):
         if total := TOTALS.search(line):
             break
+        if TABLE.search(line):
+            phases.append(len(actions))
+            continue
+        if ENTRY.fullmatch(line):
+            return None
         row = ROW.fullmatch(line.strip())
         if not row:
             continue
@@ -151,17 +236,26 @@ def encounter(lines, index, book, page, entry):
                 continue
             first, last, label = selection.groups()
             faces = list(range(int(first), int(last or first) + 1))
+        marker = re.search(r"\((\*+)\)", label)
+        label = re.sub(r"^(?:[-–—]|\(\*+\))\s{2,}", "", label)
+        evade_checks = [int(value) for value in evade.split("/") if value.isdigit()]
         actions.append(dict(name=label, parry=int(parry) if parry.isdigit() else None,
-                            evade=int(evade) if evade.isdigit() else None,
-                            damage=damage, faces=faces))
+                            evade=evade_checks[0] if evade_checks else None,
+                            damage=damage, faces=faces, marker=marker[1] if marker else None,
+                            **({"evadeChecks": evade_checks} if len(evade_checks) > 1 else {})))
     else:
         return None
     if not actions:
         return None
-    notes = any(re.search(r"^\s*@|\(\*+\)", line) for line in lines[index + 1:index + 24])
+    tail = lines[offset + 1:] + continuation
+    notes = enemy_notes(tail)
+    resolution = enemy_resolution(tail)
+    pools = [int(value) for value in re.findall(r"\d+", total[3])]
     return dict(name=preceding, book=book, page=page, entry=entry,
                 defence=int(total[1]), armour=int(total[2]) if total[2].isdigit() else 0,
-                health=int(total[3]), actions=actions, random=random, review=notes)
+                health=pools[0] if pools else 0, healthPools=pools, needsHealth=not pools,
+                dynamicArmour=total[2].startswith("("), actions=actions, phases=phases,
+                random=random, review=bool(notes), rules=notes, resolution=resolution)
 
 
 def extract(pages, book, sheet, result):
@@ -169,17 +263,19 @@ def extract(pages, book, sheet, result):
     for page, text in enumerate(pages[:sheet - 1], 1):
         lines = text.splitlines()
         for index, line in enumerate(lines):
-            if re.fullmatch(r" {35,}\d{1,3}\s*", line):
+            if ENTRY.fullmatch(line):
                 entry = int(line.strip())
             for start, label in cells(line):
-                if CARD.fullmatch(label):
+                if CARD.fullmatch(label) or (book == 3 and entry == 426 and label in {"MONKEY SAY", "MONKEY DO"}):
                     item = weapon(lines, index, start, label, book, page, entry)
                     if item:
                         result["weapons"].append(item)
                 if index and (match := GEAR.fullmatch(label)):
                     item = gear_card(lines, index, start, label, book, page, entry)
                     if item:
-                        key = {"ARMOUR": "armour", "TALISMAN": "talismans", "CODEX": "codices"}.get(match[1], "inventory")
+                        key = GEAR_CLASSES.get(match[1], "inventory")
+                        if item["name"] == "CRIMSON SCALE" and item["uses"]:
+                            key = "inventory"
                         result[key].append(item)
             if INVOCATION.fullmatch(line.strip()):
                 name = line.strip()
@@ -194,7 +290,7 @@ def extract(pages, book, sheet, result):
             if match := ABILITY.fullmatch(line):
                 result["abilities"].append(ability_rule(lines, index, match, book, page, entry))
             if TABLE.search(line):
-                fight = encounter(lines, index, book, page, entry)
+                fight = encounter(lines, index, book, page, entry, pages[page].splitlines())
                 if fight:
                     result["encounters"].append(fight)
     for line in pages[sheet + 1].splitlines():
@@ -210,7 +306,7 @@ def extract(pages, book, sheet, result):
 
 
 def main():
-    catalogs = ("weapons", "encounters", "armour", "talismans", "inventory", "codices", "invocations",
+    catalogs = ("weapons", "encounters", "armour", "talismans", "inventory", "codices", "augments", "invocations",
                 "journal", "abilities")
     result = {key: [] for key in catalogs}
     result["checklists"] = {key: set() for key in ("keywords", "special", "achievements", "passives")}
@@ -218,6 +314,13 @@ def main():
         pdf, = (ROOT / "books").glob(f"Sunfall_-_Book_{book}_*.pdf")
         pages = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True).split("\f")
         extract(pages, book, sheet, result)
+        if book == 1:
+            result["statusIcons"] = status_icons(pdf)
+    # These forge offerings apply directly to a gear slot and have no item card.
+    for rule in result["abilities"]:
+        if rule["book"] == 4 and rule["entry"] == 290 and rule["cost"] in {"weapon", "armour"}:
+            result["augments"].append(dict(name=rule["name"].upper(), book=rule["book"], page=rule["page"],
+                entry=rule["entry"], details=[f"ADD {rule['name'].upper()} TO A {rule['cost'].upper()}"]))
     invocations = {}
     for item in result["invocations"]:
         invocations.setdefault(item["name"], item)
@@ -225,10 +328,17 @@ def main():
     journal = {}
     for place in result["journal"]:
         journal.setdefault((place["name"], place["book"], place["entry"]), place)
+    for name, book, page, entry in (
+        ("TOMBS OF THE FALLEN", 1, 76, 147), ("NAGUAL OF WISDOM", 1, 80, 94),
+        ("COATYL SANCTUM", 1, 179, 179), ("HERMIT’S RESPITE", 2, 131, 26),
+        ("SERPENT’S CAUSEWAY", 3, 137, 120),
+    ):
+        journal.setdefault((name, book, entry), dict(name=name, book=book, page=page, entry=entry))
     result["journal"] = list(journal.values())
     for key in catalogs:
         for index, item in enumerate(result[key]):
             item["id"] = f"{key}-{item['book']}-{item['page']}-{index}"
+    result["weapons"] = [item for item in result["weapons"] if item["name"] != "MALICE SQUALL"]
     result["checklists"] = {key: sorted(values, key=str.casefold)
                              for key, values in result["checklists"].items()}
     path = ROOT / "app/src/main/assets/catalog.js"
