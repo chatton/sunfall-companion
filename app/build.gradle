@@ -1,0 +1,24 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'org.sunfall.companion'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.sunfall.companion'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+}
+
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    doFirst {
+        if (!file('src/main/assets/catalog.js').exists()) {
+            throw new GradleException('Run python3 tools/build_catalog.py from the project root first.')
+        }
+    }
+}

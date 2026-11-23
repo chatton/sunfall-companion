@@ -1,0 +1,8 @@
+/books/
+/.gradle/
+/build/
+/app/build/
+/local.properties
+/app/src/main/assets/catalog.js
+__pycache__/
+/.android-dev/

@@ -1,0 +1,79 @@
+(() => {
+    const format = "sunfall-companion-save";
+    const version = 1;
+    const maxBytes = 16 * 1024 * 1024;
+    const phases = new Set(["roundStart", "brokenRoll", "brokenDamage", "enemySelect", "defend", "defenceRoll",
+        "enemyDamage", "applyEnemyDamage", "afterDefence", "attack", "attackRoll", "heroDamage",
+        "applyHeroDamage", "roundEnd", "recover", "nextRound", "finished"]);
+    const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+    const string = value => typeof value === "string";
+    const nonnegative = value => Number.isFinite(value) && value >= 0;
+    const list = (value, check) => Array.isArray(value) && value.every(check);
+    const named = value => record(value) && string(value.name);
+    const gear = value => named(value) &&
+        (value.traits == null || list(value.traits, named)) && (value.details == null || list(value.details, string));
+    const weapon = value => gear(value) && string(value.kind) && [1, 2].includes(value.hands) && list(value.actions, named);
+    const invocation = value => named(value) && string(value.elements);
+
+    function validHero(hero) {
+        if (!named(hero) || !string(hero.armourName)) return false;
+        const values = ["book", "entry", "might", "agility", "will", "attachment", "health", "stamina", "spirit",
+            "maxHealth", "maxStamina", "maxSpirit", "armour"];
+        const lists = ["talents", "keywords", "special", "achievements", "passives"];
+        return values.every(key => nonnegative(hero[key])) && lists.every(key => list(hero[key], string)) &&
+            list(hero.weapons, weapon) && list(hero.invocations, invocation) &&
+            ["talismans", "inventory", "codices", "journal"].every(key => list(hero[key], gear)) &&
+            (hero.armourItem == null || gear(hero.armourItem));
+    }
+
+    function fighter(value) {
+        return record(value) && nonnegative(value.health) && nonnegative(value.armour) &&
+            record(value.conditions) && record(value.counters) && Sunfall.statuses.every(key => nonnegative(value.counters[key])) &&
+            list(value.immune, string);
+    }
+
+    function combatState(fight) {
+        if (fight === null) return true;
+        if (!record(fight) || !phases.has(fight.phase) || !Number.isInteger(fight.round) || fight.round < 1 ||
+            !fighter(fight.hero) || !fighter(fight.enemy) || !named(fight.enemy) ||
+            !list(fight.enemy.actions, named) || !fight.enemy.actions.length) return false;
+        return record(fight.baseline) && ["health", "stamina", "spirit"].every(key => nonnegative(fight.baseline[key])) &&
+            ["stamina", "spirit", "might", "agility", "will"].every(key => nonnegative(fight.hero[key])) &&
+            nonnegative(fight.enemy.defence) && list(fight.elements, string) &&
+            list(fight.loadout, item => item === null || weapon(item)) &&
+            (fight.ranged == null || weapon(fight.ranged)) && (fight.rangedChoice == null || weapon(fight.rangedChoice)) &&
+            list(fight.abilities, named) && list(fight.pending, record) && record(fight.usages) &&
+            (!fight.enemy.random || fight.enemy.actions.every(action => list(action.faces, Number.isInteger))) &&
+            (fight.attackIndex == null || (Number.isInteger(fight.attackIndex) && !!fight.enemy.actions[fight.attackIndex]));
+    }
+
+    function validFight(history) {
+        if (history === null) return true;
+        const entry = value => record(value) && string(value.label) && combatState(value.state);
+        return record(history) && combatState(history.present) && list(history.past, entry) && list(history.future, entry);
+    }
+
+    function encode(state) {
+        return JSON.stringify({ format, version, state });
+    }
+
+    function decode(json) {
+        let file;
+        try {
+            file = JSON.parse(json.replace(/^\uFEFF/, ""));
+        } catch {
+            throw Error("This file does not contain valid JSON.");
+        }
+        if (!record(file)) throw Error("Choose a Sunfall Companion save file.");
+        if (Object.hasOwn(file, "format") && (file.format !== format || file.version !== version)) {
+            throw Error("This Sunfall backup format or version is unsupported.");
+        }
+        const state = file.format === format ? file.state : file;
+        if (!record(state) || !validHero(state.hero) || !validFight(state.fight)) {
+            throw Error("This file does not contain a complete Sunfall save.");
+        }
+        return state;
+    }
+
+    globalThis.SunfallSave = { encode, decode, maxBytes };
+})();

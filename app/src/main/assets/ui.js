@@ -1,0 +1,1299 @@
+(() => {
+    const S = globalThis.Sunfall;
+    const catalog = globalThis.sunfallCatalog ?? { weapons: [], encounters: [], checklists: {} };
+    const root = document.querySelector("#screen");
+    const navigation = document.querySelector("nav");
+    const settingsEntry = document.querySelector("#settings-entry");
+    const notice = document.querySelector("#notice");
+    const storageKey = "sunfall-save-v1";
+    const fresh = () => ({ hero: S.createHero(), fight: null });
+    let saved = fresh();
+    let tab = "Hero";
+    let noticeTimer;
+    let diceText = "";
+    let controlId = 0;
+    let manualControlsOpen = false;
+    let attackTableOpen = false;
+    let backupMessage = "";
+
+    function report(error) {
+        const active = Array.from(document.querySelectorAll("dialog[open] .dialog-message")).at(-1);
+        if (active) {
+            active.textContent = error.message || String(error);
+            active.hidden = false;
+            return;
+        }
+        notice.textContent = error.message || String(error);
+        notice.hidden = false;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => { notice.hidden = true; }, 7000);
+    }
+
+    try {
+        const data = localStorage.getItem(storageKey);
+        if (data) saved = JSON.parse(data);
+    } catch (error) {
+        report(error);
+    }
+
+    function update(change) {
+        const next = { ...saved };
+        change(next);
+        persist(next);
+        render();
+    }
+
+    function persist(next) {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+        saved = next;
+    }
+
+    function heroChange(change) {
+        update(data => {
+            data.hero = S.copy(data.hero);
+            change(data.hero);
+        });
+    }
+
+    function step(label, change, settle = S.advanceRoutineSteps) {
+        update(data => { data.fight = settle(S.transition(data.fight, label, change)); });
+    }
+
+    function node(tag, text, className) {
+        const element = document.createElement(tag);
+        if (text != null) element.textContent = text;
+        if (className) element.className = className;
+        return element;
+    }
+
+    function group(className, ...children) {
+        const element = node("div", null, className);
+        element.append(...children);
+        return element;
+    }
+
+    function section(title, ...children) {
+        const element = node("section");
+        element.append(node("h3", title), ...children);
+        return element;
+    }
+
+    function fold(title, ...children) {
+        const element = node("details");
+        element.append(node("summary", title), group("stack", ...children));
+        return element;
+    }
+
+    function action(label, callback, { disabled = false, primary = false } = {}) {
+        const button = node("button", label, primary ? "primary" : "");
+        button.type = "button";
+        button.disabled = disabled;
+        button.addEventListener("click", () => {
+            try { callback(); } catch (error) { report(error); }
+        });
+        return button;
+    }
+
+    function field(label, value = "", options = {}) {
+        const { type = "text", min, max } = options;
+        const input = node("input");
+        input.type = type;
+        input.value = value ?? "";
+        if (min != null) input.min = min;
+        if (max != null) input.max = max;
+        if (type === "number") input.required = true;
+        const wrapper = node("label", label);
+        wrapper.append(input);
+        return { element: wrapper, input, get: () => type === "number" ? input.valueAsNumber : input.value.trim() };
+    }
+
+    function select(label, options, current = "") {
+        const input = node("select");
+        for (const [value, caption] of options) {
+            const option = node("option", caption);
+            option.value = value;
+            input.append(option);
+        }
+        input.value = current;
+        const element = node("label", label);
+        element.append(input);
+        return { element, input, get: () => input.value };
+    }
+
+    function check(label, checked = false) {
+        const input = node("input");
+        input.type = "checkbox";
+        input.checked = checked;
+        const element = node("label", null, "check");
+        element.append(input, node("span", label));
+        return { element, input, get: () => input.checked };
+    }
+
+    function form(fields, label, callback) {
+        const form = node("form");
+        const submit = node("button", label, "primary");
+        form.append(...fields, submit);
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            try { callback(); } catch (error) { report(error); }
+        });
+        return form;
+    }
+
+    function modal(title, build) {
+        const dialog = node("dialog");
+        const heading = node("h3", title);
+        heading.id = "dialog-title-" + ++controlId;
+        dialog.setAttribute("aria-labelledby", heading.id);
+        const message = node("p", null, "dialog-message");
+        message.setAttribute("role", "alert");
+        message.hidden = true;
+        const content = group("stack", heading, message);
+        const close = () => dialog.close();
+        content.append(...build(close), action("Close", close));
+        dialog.append(content);
+        dialog.addEventListener("close", () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+    }
+
+    function number(label, value, min = 0, max) {
+        return field(label, value, { type: "number", min, max });
+    }
+
+    function textArea(label, value = "") {
+        const input = node("textarea");
+        input.rows = 2;
+        input.value = value ?? "";
+        const element = node("label", label);
+        element.append(input);
+        return { element, input, get: () => input.value.trim() };
+    }
+
+    function heroScreen() {
+        const hero = saved.hero;
+        const name = field("Name", hero.name);
+        const attrs = ["might", "agility", "will"].map(key => [key, number(key, hero[key], 1, 6)]);
+        const conditions = ["health", "stamina", "spirit"].map(key => {
+            const max = "max" + key[0].toUpperCase() + key.slice(1);
+            return [key, max, number(key === "health" ? "Health before talismans" : key, hero[key]),
+                number("Max " + key, hero[max], 1)];
+        });
+        const talentList = ["Athletics", "Celestial Lore", "Cosmic Wisdom", "Dual Wielding", "Forager",
+            "Insight", "Iron Will", "Moon Cant", "Performance", "Pictography"];
+        const talents = new Set(hero.talents);
+        const selectedTalents = group("row");
+        const talentPicker = group("stack");
+        const drawTalents = () => selectedTalents.replaceChildren(...Array.from(talents, value =>
+            action("Remove " + value, () => { talents.delete(value); drawTalents(); })));
+        picker(() => talentList.filter(name => !talents.has(name)).map(name => ({ name })), "Find talent", item => {
+            talents.add(item.name);
+            drawTalents();
+        }, talentPicker, () => "");
+        drawTalents();
+        root.append(section("Hero sheet", form([
+            name.element, group("grid", ...attrs.map(([, f]) => f.element)),
+            ...conditions.map(([, , current, max]) => group("grid", current.element, max.element)),
+            fold("Talents", selectedTalents, talentPicker)
+        ], "Save hero", () => heroChange(hero => {
+            hero.name = name.get();
+            for (const [key, f] of attrs) hero[key] = f.get();
+            for (const [key, max, current, field] of conditions) {
+                hero[key] = current.get();
+                hero[max] = field.get();
+            }
+            hero.talents = [...talents];
+        }))), armourPanel(hero));
+    }
+
+    function traitEditor(source, weapon = false) {
+        const list = group("stack");
+        let rows = [];
+        function add(entry) {
+            const name = field("Trait or action name", entry.name);
+            name.input.required = true;
+            const rules = textArea("Custom rules (optional)", entry.ruleText);
+            const attack = weapon ? attackFields(entry) : null;
+            const row = {
+                get: () => {
+                    if (!name.get()) throw Error("Enter a trait name or remove the empty row.");
+                    const trait = { name: name.get(), ...(rules.get() ? { ruleText: rules.get() } : {}) };
+                    return attack ? { ...trait, ...attack.get() } : trait;
+                }
+            };
+            const card = group("gear-trait", name.element, rules.element,
+                ...(attack ? [attack.element] : []),
+                group("row", ...(entry.name ? [abilityLink(entry.name, source, entry.dice)] : []),
+                    action("Remove trait", () => {
+                        rows = rows.filter(item => item !== row);
+                        card.remove();
+                    })));
+            rows.push(row);
+            list.append(card);
+        }
+        function replace(item) {
+            source = item;
+            rows = [];
+            list.replaceChildren();
+            for (const entry of weapon ? item.actions ?? [] : S.gearTraits(item)) add(entry);
+        }
+        const element = group("stack", node("h3", weapon ? "Traits and attacks" : "Traits"),
+            node("small", "Custom rule text is for reference. Apply its effects manually."),
+            list, action("Add trait", () => add({})), fold("Find printed trait", abilityPicker(rule => add({ name: rule.name }))));
+        replace(source);
+        return { element, replace, get: () => rows.map(row => row.get()) };
+    }
+
+    function attackFields(entry) {
+        const dice = field("Damage dice (optional)", entry.dice);
+        const cost = field("Cost override (optional)", entry.cost, { type: "number", min: 0 });
+        cost.input.required = false;
+        const resource = select("Cost resource", [["", "Default"], ["stamina", "Stamina"], ["spirit", "Spirit"]],
+            entry.resource ?? "");
+        const armour = select("Armour", [["", "Default"], ["apply", "Apply armour"], ["ignore", "Ignore armour"]],
+            entry.bypass == null ? "" : entry.bypass ? "ignore" : "apply");
+        const elements = field("Required elements (optional)", entry.elements?.join(", "));
+        return {
+            element: group("stack", group("grid", dice.element, cost.element, resource.element, armour.element), elements.element),
+            get: () => {
+                if (dice.get()) S.roll(dice.get(), () => 0);
+                return { dice: dice.get() || null, elements: S.parseElements(elements.get()),
+                    ...(cost.input.value ? { cost: cost.get() } : {}),
+                    ...(resource.get() ? { resource: resource.get() } : {}),
+                    ...(armour.get() ? { bypass: armour.get() === "ignore" } : {}) };
+            }
+        };
+    }
+
+    function armourPanel(hero) {
+        const item = hero.armourItem;
+        return section("Equipped armour",
+            node("p", (hero.armourName || "No armour equipped") + " · " + hero.armour + " armour"),
+            group("row", ...S.gearTraits(item).map(trait => abilityLink(trait.name, item)),
+                action(hero.armourName ? "Modify" : "Equip armour", modifyArmour)));
+    }
+
+    function modifyArmour() {
+        const hero = saved.hero;
+        let item = hero.armourItem ?? {};
+        modal("Modify armour", close => {
+            const name = field("Name", hero.armourName);
+            const armour = number("Body armour rating", hero.armour);
+            const barter = number("Barter value", item.barter ?? 0);
+            const notes = textArea("Notes", item.notes);
+            const traits = traitEditor(item);
+            const find = catalogPicker("armour", "Find armour", selected => {
+                item = selected;
+                name.input.value = item.name;
+                armour.input.value = item.armour;
+                barter.input.value = item.barter ?? 0;
+                notes.input.value = item.notes ?? "";
+                traits.replace(item);
+            }, item => "+" + item.armour + " armour");
+            return [find, form([name.element, group("grid", armour.element, barter.element), notes.element, traits.element],
+                "Save armour", () => {
+                    const updated = { ...item, name: name.get(), armour: armour.get(), barter: barter.get(),
+                        notes: notes.get(), traits: traits.get() };
+                    if (!updated.name) throw Error("Enter an armour name.");
+                    close();
+                    heroChange(hero => {
+                        hero.armourItem = updated;
+                        hero.armourName = updated.name;
+                        hero.armour = updated.armour;
+                    });
+                }), ...(hero.armourName ? [action("Unequip armour", () => {
+                    close();
+                    heroChange(hero => Object.assign(hero, { armourItem: null, armourName: "", armour: 0 }));
+                })] : [])];
+        });
+    }
+
+    function listEditor(label, key, fields, describe, limit, caption = "Find " + label.toLowerCase()) {
+        const records = saved.hero[key];
+        const editableTraits = ["talismans", "inventory", "codices"].includes(key);
+        function edit(index) {
+            const record = records[index] ?? {};
+            modal(label, close => {
+                const inputs = fields.map(([fieldKey, caption, numeric]) => {
+                    const value = key === "talismans" && fieldKey === "health"
+                        ? S.talismanHealthBonus([record], catalog.talismans) : record[fieldKey];
+                    return [fieldKey, numeric ? number(caption, value ?? 0) : field(caption, value)];
+                });
+                let selected = record;
+                const traits = editableTraits ? traitEditor(record) : null;
+                const selectItem = item => {
+                    selected = item;
+                    for (const [key, input] of inputs) {
+                        input.input.value = item[key] ?? (input.input.type === "number" ? 0 : "");
+                    }
+                    traits?.replace(item);
+                };
+                return [catalogPicker(key, caption, selectItem, item => itemSummary(key, item)),
+                form([...inputs.map(([, input]) => input.element), ...(traits ? [traits.element] : [])], "Save", () => {
+                    const next = Object.fromEntries(inputs.map(([key, input]) => [key, input.get()]));
+                    if (!next.name) throw Error("Enter a name.");
+                    if (traits) next.traits = traits.get();
+                    close();
+                    heroChange(hero => { hero[key][index] = { ...selected, ...next }; });
+                }), ...(record.name ? [action("Remove", () => {
+                    close();
+                    heroChange(hero => hero[key].splice(index, 1));
+                })] : [])];
+            });
+        }
+        return fold(label + " (" + records.length + ")", ...records.map((record, index) =>
+            key === "journal" ? action(describe(record), () => edit(index)) :
+                group("row gear-item", node("span", describe(record)), action("Modify", () => edit(index)))),
+        action("Add", () => edit(records.length), { disabled: limit != null && records.length >= limit }));
+    }
+
+    function itemSummary(key, item) {
+        if (key === "journal") return "Entry " + item.entry;
+        return [item.health ? "+" + item.health + " health" : "", item.uses ? item.uses + " uses" : "",
+            item.elements, item.barter ? item.barter + " barter" : ""].filter(Boolean).join(" · ");
+    }
+
+    function catalogPicker(key, caption, onPick, display) {
+        const target = group("stack");
+        const later = check("Include later books");
+        target.append(later.element);
+        const records = key === "inventory"
+            ? [...(catalog.inventory ?? []), ...(catalog.armour ?? []), ...(catalog.talismans ?? [])]
+            : catalog[key] ?? [];
+        const refresh = picker(() => records.filter(item => later.get() || item.book <= saved.hero.book),
+            caption, onPick, target, item => [display(item), "Book " + item.book].filter(Boolean).join(" · "));
+        later.input.addEventListener("change", refresh);
+        return target;
+    }
+
+    function picker(records, caption, onPick, target, display) {
+        const query = field(caption);
+        const results = group("picker-menu");
+        const widget = group("picker", query.element, results);
+        results.id = "picker-" + ++controlId;
+        results.setAttribute("role", "listbox");
+        query.input.autocomplete = "off";
+        query.input.setAttribute("role", "combobox");
+        query.input.setAttribute("aria-autocomplete", "list");
+        query.input.setAttribute("aria-controls", results.id);
+        let hits = [];
+        let active = -1;
+        const expand = expanded => {
+            results.hidden = !expanded;
+            query.input.setAttribute("aria-expanded", String(expanded));
+            if (!expanded) query.input.removeAttribute("aria-activedescendant");
+        };
+        expand(false);
+        const pick = record => {
+            query.input.value = record.name;
+            expand(false);
+            onPick(record);
+        };
+        const draw = () => {
+            active = -1;
+            query.input.removeAttribute("aria-activedescendant");
+            hits = S.search(records(), query.get()).slice(0, 40);
+            results.replaceChildren(...hits.map((record, index) => {
+                const button = action(record.name, () => pick(record));
+                button.className = "list";
+                button.id = results.id + "-" + index;
+                button.tabIndex = -1;
+                button.setAttribute("role", "option");
+                const description = display(record);
+                if (description) button.append(node("small", description));
+                return button;
+            }), ...(!hits.length ? [node("small", "No matches.")] : []));
+        };
+        const open = () => { draw(); expand(true); };
+        query.input.addEventListener("input", open);
+        query.input.addEventListener("focus", open);
+        query.input.addEventListener("click", () => { if (results.hidden) open(); });
+        widget.addEventListener("focusout", event => {
+            if (!widget.contains(event.relatedTarget)) expand(false);
+        });
+        query.input.addEventListener("keydown", event => {
+            if (event.key === "Escape" && !results.hidden) {
+                event.preventDefault();
+                expand(false);
+            } else if (event.key === "Enter" && !results.hidden) {
+                event.preventDefault();
+                if (hits.length) pick(hits[Math.max(0, active)]);
+            } else if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+                event.preventDefault();
+                if (results.hidden) open();
+                if (!hits.length) return;
+                if (active >= 0) results.children[active].setAttribute("aria-selected", "false");
+                active = (active < 0 && event.key === "ArrowUp") ? hits.length - 1 :
+                    (active + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length;
+                const match = results.children[active];
+                match.setAttribute("aria-selected", "true");
+                query.input.setAttribute("aria-activedescendant", match.id);
+                match.scrollIntoView({ block: "nearest" });
+            }
+        });
+        target.append(widget);
+        return draw;
+    }
+
+    function gearScreen() {
+        const hero = saved.hero;
+        const weaponLabel = record => record.kind + " · " + record.hands + "H" +
+            (record.armour ? " · +" + record.armour + " armour" : "");
+        const equipped = hero.weapons.map((record, index) => group("row gear-item",
+            action(record.name + " · " + weaponLabel(record), () => modal(record.name, () =>
+                record.actions.map(entry => abilityLink(entry.name, record, entry.dice)))),
+            action("Modify", () => modifyWeapon(record, index))));
+        const add = action("Add weapon", () => modal("Add weapon", close => {
+            const all = check("Include later books");
+            const container = group("stack");
+            const results = group("stack");
+            const draw = picker(() => catalog.weapons.filter(item => all.get() || item.book <= hero.book),
+                "Search weapon names", item => {
+                    container.replaceChildren(node("p", item.name + " · " + weaponLabel(item)),
+                        ...item.actions.map(entry => abilityLink(entry.name, item, entry.dice)),
+                        action("Add to gear", () => {
+                            close();
+                            heroChange(hero => hero.weapons.push(item));
+                        }, { primary: true, disabled: hero.weapons.some(record => record.id === item.id) }));
+                }, results, item => weaponLabel(item) + " · Book " + item.book);
+            all.input.addEventListener("change", draw);
+            draw();
+            return [all.element, container, results];
+        }), { primary: true, disabled: hero.weapons.length >= 6 });
+        root.append(armourPanel(hero), section("Weapons (" + hero.weapons.length + "/6)", ...equipped, add),
+            listEditor("Talismans", "talismans", [["name", "Name"], ["health", "Health bonus", true],
+                ["barter", "Barter value", true], ["notes", "Notes"]], r => {
+                    const bonus = S.talismanHealthBonus([r], catalog.talismans);
+                    return r.name + (bonus ? " · +" + bonus + " HP" : "");
+                }, 2, "Find talisman"),
+            listEditor("Inventory", "inventory", [["name", "Name"], ["uses", "Uses", true], ["barter", "Barter", true],
+                ["armour", "Armour rating", true], ["health", "Health bonus", true], ["notes", "Notes / augments / storage"]],
+                r => r.name, undefined, "Find inventory item"),
+            listEditor("Codices", "codices", [["name", "Name"], ["uses", "Uses", true], ["elements", "Elements"], ["notes", "Effect"]], r => r.name, 6, "Find codex"),
+            listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], r => r.name, undefined, "Find invocation"));
+    }
+
+    function weaponWithPrint(record) {
+        if (!record) return null;
+        const original = catalog.weapons.find(weapon => weapon.id === record.id);
+        if (!original) return record;
+        return { ...record, barter: record.barter ?? original.barter,
+            actions: record.actions.map(action => ({
+                ...action, elements: action.elements ?? original.actions.find(item => item.name === action.name)?.elements ?? []
+            })) };
+    }
+
+    function modifyWeapon(record, index) {
+        modal("Modify weapon", close => {
+            record = weaponWithPrint(record);
+            const name = field("Name", record.name);
+            const type = field("Weapon type", record.kind.replace(/\s*\(RANGED\)$/i, ""));
+            const hands = select("Handedness", [[1, "One-handed"], [2, "Two-handed"]], String(record.hands));
+            const ranged = check("Ranged weapon", record.kind.includes("(RANGED)"));
+            const ammo = number("Ammo per fight", record.ammo ?? 0);
+            const armour = number("Armour bonus", record.armour ?? 0);
+            const barter = number("Barter value", record.barter ?? 0);
+            const notes = textArea("Notes", record.notes);
+            const traits = traitEditor(record, true);
+            return [form([name.element, group("grid", type.element, hands.element), ranged.element,
+                group("grid", ammo.element, armour.element, barter.element), notes.element, traits.element],
+            "Save weapon", () => {
+                if (!name.get() || !type.get()) throw Error("Enter a name and weapon type.");
+                const kind = type.get().replace(/\s*\(RANGED\)$/i, "").toUpperCase();
+                if (!kind) throw Error("Enter a weapon type.");
+                const updated = { ...record, name: name.get(), kind: kind + (ranged.get() ? " (RANGED)" : ""),
+                    hands: Number(hands.get()), ammo: ranged.get() || ammo.get() ? ammo.get() : null,
+                    armour: armour.get(), barter: barter.get(), notes: notes.get(), actions: traits.get() };
+                close();
+                heroChange(hero => { hero.weapons[index] = updated; });
+            }), action("Remove weapon", () => {
+                close();
+                heroChange(hero => hero.weapons.splice(index, 1));
+            })];
+        });
+    }
+
+    function journalScreen() {
+        const hero = saved.hero;
+        const book = number("Book", hero.book, 1, 4);
+        const entry = number("Entry", hero.entry, 1);
+        const attachment = number("Attachment", hero.attachment);
+        root.append(section("Reading position", form([
+            group("grid", book.element, entry.element, attachment.element)
+        ], "Save position", () => heroChange(h => Object.assign(h, {
+            book: book.get(), entry: entry.get(), attachment: attachment.get()
+        })))),
+        listEditor("Places of Interest", "journal", [["name", "Place"], ["book", "Book", true], ["entry", "Section number", true]],
+            r => r.name + " · Book " + r.book + " / " + r.entry, undefined, "Find place"));
+        for (const [key, name] of [["keywords", "Keywords"], ["special", "Special items"],
+            ["achievements", "Achievements"], ["passives", "Passive abilities"]]) {
+            const current = hero[key];
+            const remove = value => heroChange(h => { h[key] = h[key].filter(item => item !== value); });
+            root.append(fold(name + " (" + current.length + ")", ...current.map(value =>
+                key === "passives" ? group("row", abilityLink(value),
+                    action("Remove", () => remove(value))) : action("Remove " + value, () => remove(value))),
+            action("Add " + name.toLowerCase(), () => modal(name, close => {
+                const container = group("stack");
+                const add = value => {
+                    if (!value || current.includes(value)) return;
+                    close();
+                    heroChange(h => h[key].push(value));
+                };
+                picker(() => (catalog.checklists[key] ?? []).filter(value => !current.includes(value)).map(name => ({ name })),
+                    "Search", item => add(item.name), container, () => "")();
+                const custom = field("Custom name");
+                return [container, form([custom.element], "Add custom", () => add(custom.get()))];
+            }))));
+        }
+    }
+
+    function abilityLink(name, source, dice) {
+        return action(dice ? name + " · " + dice : name, () => showAbility(name, source));
+    }
+
+    function showAbility(name, source, use, disabled = false, needed = [], useLabel = "Use ability") {
+        const trait = (source?.actions ?? S.gearTraits(source)).find(item => item.name === name);
+        const rule = S.findAbility(catalog.abilities ?? [], name, source ?? { book: saved.hero.book });
+        const inline = source?.details?.includes(name) && name.startsWith("(") && name.endsWith(")");
+        const printedCost = rule?.cost.match(/^(\d+) (stamina|spirit)/);
+        const amount = trait?.cost ?? printedCost?.[1];
+        const resource = trait?.resource ?? printedCost?.[2] ?? "stamina";
+        modal(name, close => [
+            ...(amount != null ? [node("small", amount + " " + resource)] : []),
+            ...(needed.length ? [node("small", "Requires " + needed.join(", "))] : []),
+            ...(trait?.ruleText ? [node("p", trait.ruleText)] : rule ? [
+                node("p", rule.text),
+                node("small", "Book " + rule.book + " · PDF page " + rule.page)
+            ] : inline ? [node("p", name.slice(1, -1)), node("small", "Book " + source.book + " · PDF page " + source.page)] :
+                [node("p", "No rule text is indexed for this ability.")]),
+            ...(use ? [action(useLabel, () => { close(); use(); }, { primary: true, disabled })] : [])
+        ]);
+    }
+
+    function abilityPicker(onPick) {
+        const target = group("stack");
+        const known = new Map();
+        for (const rule of catalog.abilities ?? []) known.set(rule.name, rule);
+        picker(() => Array.from(known.values()), "Find ability", onPick, target, rule =>
+            ["-", "–", "—"].includes(rule.cost) ? "" : rule.cost);
+        return target;
+    }
+
+    function formatRoll(result) {
+        return result.dice.length ? result.dice.join(" + ") +
+            (result.modifier ? " " + (result.modifier > 0 ? "+" : "−") + " " + Math.abs(result.modifier) : "") +
+            " = " + result.total : String(result.total);
+    }
+
+    function diceScreen() {
+        const output = node("p", diceText || "Choose a roll.");
+        output.setAttribute("aria-live", "polite");
+        const rollDice = (expression, bonus = 0, target = null) => {
+            const result = S.roll(expression);
+            result.total += bonus;
+            result.modifier += bonus;
+            diceText = formatRoll(result) + (target == null ? "" : result.total >= target ? " · Success" : " · Failure");
+            output.textContent = diceText;
+        };
+        const expression = field("Dice expression", "2d6");
+        const attr = select("Attribute", [["might", "Might"], ["agility", "Agility"], ["will", "Will"]], "might");
+        const target = number("Target", 8, 1);
+        const modifier = number("Extra modifier", 0, -99, 99);
+        root.append(section("Dice roller", group("row", ...["1d3", "1d6", "2d6"].map(dice =>
+            action(dice, () => rollDice(dice)))), form([expression.element], "Roll", () => rollDice(expression.get())), output),
+        section("Challenge test", form([group("grid", attr.element, target.element, modifier.element)],
+            "Roll challenge", () => rollDice("2d6", saved.hero[attr.get()] + modifier.get(), target.get()))));
+    }
+
+    const phases = {
+        roundStart: "Start round", brokenRoll: "Roll for broken condition", brokenDamage: "Apply broken damage",
+        enemySelect: "Determine enemy attack", enemyDamage: "Roll enemy damage", applyEnemyDamage: "Apply enemy damage",
+        afterDefence: "Resolve defence", heroDamage: "Resolve action", applyHeroDamage: "Apply hero damage",
+        roundEnd: "Resolve round end", recover: "Round recovery", nextRound: "Next round",
+        defenceRoll: "Roll defence", attackRoll: "Roll to hit"
+    };
+
+    function enemyAttackTable(enemy, current = null) {
+        const table = node("table", null, "enemy-attacks");
+        const head = node("thead");
+        const header = node("tr");
+        for (const label of [enemy.random ? "d6" : "Order", "Attack", "Parry", "Evade", "Damage"]) {
+            const cell = node("th", label);
+            cell.scope = "col";
+            header.append(cell);
+        }
+        head.append(header);
+        const body = node("tbody");
+        enemy.actions.forEach((attack, index) => {
+            const row = node("tr");
+            const turn = enemy.random ? attack.faces.join(", ") : String(index + 1);
+            const name = node("th");
+            name.scope = "row";
+            const rule = abilityLink(attack.name, enemy);
+            rule.classList.add("attack-name");
+            name.append(rule);
+            if (index === current) {
+                row.setAttribute("aria-current", "true");
+                name.append(node("small", "Current"));
+            }
+            row.append(node("td", turn || "—"), name, ...[attack.parry, attack.evade, attack.damage].map(value =>
+                node("td", value ?? "—")));
+            body.append(row);
+        });
+        table.append(head, body);
+        return fold("Enemy attacks · " + (enemy.random ? "Random (d6)" : "Sequential"),
+            group("attack-table-scroll", table));
+    }
+
+    function startFight(enemy) {
+        const hero = saved.hero;
+        modal(enemy.name, close => {
+            const descriptions = [[-1, "None"], ...hero.weapons.map((item, i) => [i, item.name])];
+            const main = select("Main hand", descriptions, hero.weapons.length ? "0" : "-1");
+            const off = select("Off hand", descriptions, "-1");
+            const offAction = select("Off-hand ability", [["", "None"]]);
+            off.input.addEventListener("change", () => {
+                offAction.input.replaceChildren(new Option("None", ""),
+                    ...(hero.weapons[+off.get()]?.actions ?? []).map(item => new Option(item.name, item.name)));
+                if (offAction.input.options.length > 1) offAction.input.selectedIndex = 1;
+            });
+            const confirm = check("I’ve reviewed the encounter’s special rules");
+            const loadout = () => [weaponWithPrint(hero.weapons[+main.get()]), weaponWithPrint(hero.weapons[+off.get()])];
+            const bonusHealth = S.talismanHealthBonus(hero.talismans, catalog.talismans);
+            const armourPreview = node("p");
+            const showArmour = () => {
+                const bonus = S.loadoutArmour(loadout());
+                armourPreview.textContent = "Hero armour " + (hero.armour + bonus) +
+                    (bonus ? " (" + hero.armour + " body + " + bonus + " weapon or shield)" : "");
+            };
+            showArmour();
+            main.input.addEventListener("change", showArmour);
+            off.input.addEventListener("change", showArmour);
+            return [
+                node("p", "Enemy HP " + enemy.health + " · Armour " + enemy.armour + " · Defence " + enemy.defence),
+                node("p", "Starting hero HP " + (hero.health + bonusHealth) +
+                    (bonusHealth ? " (" + hero.health + " base + " + bonusHealth + " talismans)" : "")),
+                armourPreview,
+                ...(enemy.page ? [node("small", "Book " + enemy.book + " · Entry " + (enemy.entry ?? "?") + " · PDF page " + enemy.page)] : []),
+                enemyAttackTable(enemy),
+                ...(enemy.review ? [node("p", "This entry has special rules. Check the book and apply any custom effects during the fight."), confirm.element] : []),
+                form([main.element, off.element, offAction.element], "Start combat", () => {
+                    if (enemy.review && !confirm.get()) throw Error("Review the encounter’s special rules first.");
+                    const start = S.start(hero, enemy, loadout(), [], offAction.get(), catalog.talismans);
+                    close();
+                    attackTableOpen = false;
+                    update(data => { data.fight = S.transition(S.timeline(null), "Start combat", state => Object.assign(state, start)); });
+                })
+            ];
+        });
+    }
+
+    function chooseInvocation() {
+        const learned = saved.hero.invocations;
+        modal("Use invocation", close => {
+            if (!learned.length) return [node("p", "Add a learned invocation under Gear → Invocations first."),
+                action("Open Gear", () => { close(); tab = "Gear"; render(); root.scrollTop = 0; })];
+            const choices = group("stack");
+            const picked = group("stack");
+            picker(() => learned, "Find a learned invocation", invocation => {
+                picked.replaceChildren(node("p", invocation.name + " · " + (invocation.elements || "No elements set")),
+                    action("Use " + invocation.name, () => {
+                        step("Invoked " + invocation.name, fight => S.invoke(fight, invocation));
+                        close();
+                    }, { primary: true }));
+            }, choices, invocation => invocation.elements);
+            return [choices, picked];
+        });
+    }
+
+    function customEnemy() {
+        modal("Custom enemy", close => {
+            const name = field("Name");
+            const health = number("Health", 20, 1);
+            const armour = number("Armour", 0);
+            const defence = number("Defence", 8);
+            const attacks = [];
+            const list = group("stack");
+            function addAttack() {
+                const attack = {
+                    name: field("Attack name", "Attack " + (attacks.length + 1)),
+                    parry: field("Parry target (blank for unblockable)", "7", { type: "number", min: 0 }),
+                    evade: number("Evade target", 5),
+                    damage: field("Damage or dice", "4")
+                };
+                attack.parry.input.required = false;
+                attacks.push(attack);
+                list.append(section("Attack " + attacks.length, ...Object.values(attack).map(f => f.element)));
+            }
+            addAttack();
+            return [form([name.element, group("grid", health.element, armour.element, defence.element), list,
+                action("Add attack", addAttack)], "Choose loadout", () => {
+                if (!name.get()) throw Error("Enter an enemy name.");
+                const actions = attacks.map(attack => {
+                    S.roll(attack.damage.get(), () => 0);
+                    return {
+                        name: attack.name.get() || "Attack", parry: attack.parry.input.value ? attack.parry.get() : null,
+                        evade: attack.evade.get(), damage: attack.damage.get(), faces: []
+                    };
+                });
+                close();
+                startFight({ name: name.get(), health: health.get(), armour: armour.get(), defence: defence.get(), actions, random: false });
+            })];
+        });
+    }
+
+    function encounterPicker() {
+        const hero = saved.hero;
+        const similar = catalog.encounters.filter(item => item.book === hero.book && item.entry === hero.entry);
+        const search = action("Find encounter", () => modal("Find encounter", () => {
+            const book = number("Book", hero.book, 1, 4);
+            const entry = field("Entry (optional)", "", { type: "number", min: 1 });
+            entry.input.required = false;
+            const container = group("stack");
+            const draw = picker(() => catalog.encounters.filter(item =>
+                item.book === book.get() && (!entry.input.value || item.entry === entry.get())),
+                "Enemy name", item => {
+                    container.closest("dialog").close();
+                    startFight(item);
+                }, container, item => "Entry " + (item.entry ?? "?") + " · Page " + item.page);
+            book.input.addEventListener("input", draw);
+            entry.input.addEventListener("input", draw);
+            draw();
+            return [group("grid", book.element, entry.element), container];
+        }), { primary: true });
+        return section("Start a fight", ...similar.map(item => action(item.name, () => startFight(item))), search,
+            action("Enter a custom enemy", customEnemy));
+    }
+
+    function editFight(fight) {
+        modal("Edit fight state", close => {
+            const changes = [];
+            const maxHealth = S.combatHealthMax(saved.fight, saved.hero.maxHealth);
+            function numeric(target, key, label, min = 0, max, fallback) {
+                const f = number(label, target[key] ?? fallback, min, max);
+                changes.push([target, key, f]);
+                return f.element;
+            }
+            const general = group("grid", numeric(fight, "round", "Round", 1),
+                numeric(fight, "freeEvades", "Free evades"), numeric(fight, "ammo", "Ammo"),
+                numeric(fight, "nextModifier", "Next roll modifier", -99, 99),
+                numeric(fight, "cursor", "Enemy order position"));
+            const side = (key, label) => {
+                const target = fight[key];
+                const keys = key === "hero" ? ["health", "stamina", "spirit", "armour", "might", "agility", "will"]
+                    : ["health", "armour", "defence"];
+                return fold(label,
+                    group("grid", ...keys.map(stat => numeric(target, stat,
+                        key === "hero" && stat === "armour" ? "Armour before shield" : stat)),
+                        numeric(target, "maxHealth", "Maximum HP", 1, undefined, maxHealth[key])),
+                    group("grid", ...S.statuses.map(key => numeric(target.counters, key, key + " counters"))),
+                    group("grid", ...["curse", "drenched", "frost", "venom"].map(key => {
+                        const checked = check(key + " active", target.conditions[key]);
+                        changes.push([target.conditions, key, checked]);
+                        return checked.element;
+                    })));
+            };
+            const elements = field("Active elements", fight.elements.join(", "));
+            const attack = select("Enemy action", [["", "Keep current"], ...fight.enemy.actions.map((action, i) => [i, action.name])]);
+            const damage = field("Override the selected enemy action’s damage");
+            const usage = fold("Ability uses", ...fight.abilities.map(ability => {
+                const used = fight.usages[ability.id] ?? { count: 0, round: 0 };
+                const count = number(ability.name + " uses", used.count);
+                const round = number("Last used on round", used.round);
+                changes.push([fight.usages, ability.id, { get: () => ({ count: count.get(), round: round.get() }) }]);
+                return group("grid", count.element, round.element);
+            }));
+            const hero = side("hero", "Hero");
+            const enemy = side("enemy", "Enemy");
+            return [form([general, elements.element, attack.element, damage.element, hero, enemy, usage], "Apply edits", () => {
+                if (damage.get()) {
+                    if (attack.get() === "" && fight.attackIndex == null) throw Error("Select an enemy action.");
+                    S.roll(damage.get(), () => 0);
+                }
+                step("Manual state edit", state => {
+                    const remap = new Map([
+                        [fight, state], [fight.hero, state.hero], [fight.enemy, state.enemy],
+                        [fight.hero.counters, state.hero.counters], [fight.enemy.counters, state.enemy.counters],
+                        [fight.hero.conditions, state.hero.conditions], [fight.enemy.conditions, state.enemy.conditions],
+                        [fight.usages, state.usages]
+                    ]);
+                    for (const [target, key, f] of changes) remap.get(target)[key] = f.get();
+                    state.elements = elements.get().split(/[, /]+/).filter(Boolean);
+                    if (attack.get() !== "") {
+                        state.attackIndex = +attack.get();
+                        state.phase = "defend";
+                        state.hit = false;
+                        state.response = null;
+                    }
+                    if (damage.get()) state.enemy.actions[state.attackIndex].damage = damage.get();
+                });
+                close();
+            })];
+        });
+    }
+
+    function addAbility() {
+        modal("Add combat ability", close => {
+            const name = field("Name");
+            const triggers = [["manual", "Use manually"], ["roundStart", "Start of round"], ["roundEnd", "End of round"],
+                ["parry", "Successful parry"], ["evade", "Successful evade"], ["afterDamage", "After taking damage"]];
+            const trigger = select("Trigger", triggers, "manual");
+            const limit = select("Use limit", [["always", "Unlimited"], ["round", "Once per round"],
+                ["fight", "Once per fight"], ["charges", "Limited charges"]], "fight");
+            const charges = number("Charges", 1, 1);
+            const stat = select("Adjust", [["hero.health", "Hero health"], ["hero.stamina", "Hero stamina"],
+                ["hero.spirit", "Hero spirit"], ["hero.armour", "Hero armour"], ["enemy.health", "Enemy health"],
+                ["enemy.armour", "Enemy armour"], ["enemy.defence", "Enemy defence"]], "hero.health");
+            const change = number("Change (negative to subtract)", 1, -999, 999);
+            const known = abilityPicker(rule => { name.input.value = rule.name; });
+            return [known, form([name, trigger, limit, charges, stat, change].map(f => f.element), "Add ability", () => {
+                if (!name.get()) throw Error("Enter an ability name.");
+                const [target, key] = stat.get().split(".");
+                step("Add " + name.get(), state => state.abilities.push({
+                    id: "manual-" + state.abilities.length, name: name.get(), trigger: trigger.get(),
+                    limit: limit.get(), charges: charges.get(), target, stat: key, change: change.get()
+                }));
+                close();
+            })];
+        });
+    }
+
+    function addCounter() {
+        modal("Apply status counters", close => {
+            const target = select("Target", [["enemy", "Enemy"], ["hero", "Hero"]], "enemy");
+            const status = select("Status", S.statuses.map(key => [key, key]), "bleed");
+            const amount = number("Counters", 1, 1, 100);
+            return [form([target.element, status.element, amount.element], "Apply counters", () => {
+                step("Apply " + status.get() + " counters", state => S.addCounters(state, target.get(), status.get(), amount.get()));
+                close();
+            })];
+        });
+    }
+
+    function applyDamage() {
+        modal("Apply damage", close => {
+            const target = select("Target", [["enemy", "Enemy"], ["hero", "Hero"]], "enemy");
+            const amount = number("Damage", 1, 0, 999);
+            const bypass = check("Ignores armour");
+            return [form([target.element, amount.element, bypass.element], "Apply", () => {
+                step("Apply " + amount.get() + " damage to " + target.get(),
+                    state => S.damage(state, target.get(), amount.get(), bypass.get()));
+                close();
+            })];
+        });
+    }
+
+    function specialEnemyDamage(fight) {
+        const attack = S.currentAttack(fight);
+        const rule = S.findAbility(catalog.abilities ?? [], attack.name, fight.enemy);
+        modal("Resolve " + attack.name, close => {
+            const amount = field("Damage from the book (enter 0 for no damage)");
+            const bypass = check("Ignores armour");
+            return [
+                rule ? node("p", rule.text) : node("p", "Check the encounter’s instructions for this attack."),
+                node("small", "Separate distinct hits with commas. Armour applies to each hit."),
+                form([amount.element, bypass.element], "Apply enemy damage", () => {
+                    if (!/^\d+(?:\s*,\s*\d+)*$/.test(amount.get())) {
+                        throw Error("Enter damage as whole numbers separated by commas, or enter 0.");
+                    }
+                    step("Resolve special enemy damage", state =>
+                        S.resolveSpecialEnemyDamage(state, amount.get().split(",").map(Number), bypass.get()));
+                    close();
+                })
+            ];
+        });
+    }
+
+    function customStrike(preset, source) {
+        modal("Resolve a book ability", close => {
+            const name = field("Action name", preset?.name);
+            const cost = number("Cost", 1);
+            const type = select("Action type", [["might", "Move (Stamina)"], ["will", "Spell (Spirit)"]], "might");
+            const ranged = Boolean(saved.fight.present.ranged);
+            const dice = field("Damage dice", preset?.dice ?? "1d6");
+            const bypass = check("Ignores armour", ranged);
+            const fill = rule => {
+                const costMatch = rule?.cost.match(/^(\d+) (stamina|spirit)/);
+                if (costMatch) {
+                    cost.input.value = Number(costMatch[1]);
+                    type.input.value = costMatch[2] === "spirit" ? "will" : "might";
+                }
+                if (/ignor(?:e|es|ing) armour/i.test(rule?.text ?? "")) bypass.input.checked = true;
+            };
+            if (preset) fill(S.findAbility(catalog.abilities ?? [], preset.name, source));
+            if (preset?.cost != null) cost.input.value = preset.cost;
+            if (preset?.resource) type.input.value = preset.resource === "spirit" ? "will" : "might";
+            if (preset?.bypass != null) bypass.input.checked = preset.bypass;
+            const known = abilityPicker(rule => { name.input.value = rule.name; fill(rule); });
+            return [...(preset ? [] : [known]),
+            form([name.element, type.element, cost.element, dice.element, bypass.element], "Use ability", () => {
+                if (!name.get()) throw Error("Enter an action name.");
+                S.roll(dice.get(), () => 0);
+                step(name.get(), state => S.strike(state, {
+                    name: name.get(), dice: dice.get(), bypass: bypass.get(), cost: ranged ? 0 : cost.get(), ranged,
+                    attribute: type.get(), resource: type.get() === "might" ? "stamina" : "spirit",
+                    elements: preset?.elements
+                }), S.advanceActionRolls);
+                close();
+            })];
+        });
+    }
+
+    function conduct(fight) {
+        if (fight.phase === "finished") return [node("p", fight.outcome + " · Your starting conditions have been restored.")];
+        if (fight.pending.length) {
+            const effect = fight.pending[0];
+            const label = effect.ability?.name ?? (effect.kind === "crimsonSwipe" ? "Crimson Swipe" :
+                "Resolve " + (effect.rule ?? effect.status));
+            const name = effect.ability?.name ?? (effect.kind === "crimsonSwipe" ? "Crimson Swipe" : effect.rule);
+            return [action(label, () => name ? showAbility(name, null, () => step(label, S.advance)) :
+                step(label, S.advance), { primary: true })];
+        }
+        if (fight.hero.health === 0 || fight.enemy.health === 0) {
+            return [action("Resolve outcome", () => step("Resolve outcome", S.advance), { primary: true })];
+        }
+        if (fight.phase === "defend") {
+            return ["parry", "evade", "take"].map(mode =>
+                action({ parry: "Parry", evade: "Evade", take: "Take hit" }[mode],
+                    () => step({ parry: "Attempt parry", evade: "Attempt evade", take: "Take hit" }[mode],
+                        state => S.defend(state, mode), S.advanceActionRolls), { disabled: !S.canDefend(fight, mode) }));
+        }
+        if (fight.phase === "enemyDamage") {
+            const spec = S.enemyDamageSpec(fight);
+            if (spec.type === "manual") {
+                return [action("Resolve special damage", () => specialEnemyDamage(fight), { primary: true })];
+            }
+            const label = spec.type === "fixed" ? "Apply enemy damage" : "Roll enemy damage";
+            return [action(label, () => step(label, S.advance), { primary: true })];
+        }
+        if (fight.phase === "attack") {
+            const gearActions = S.supportedActions(fight);
+            const actions = fight.ranged ? gearActions : [
+                { name: "Basic Attack", cost: 1, resource: "stamina", attribute: "might", dice: "1d3", bypass: true },
+                ...["spirit", "stamina"].map(recover => ({
+                    name: "Concentration · restore " + recover, cost: 1, resource: "spirit", attribute: "will", recover
+                })), ...gearActions
+            ];
+            const manual = S.equippedActions(fight).filter(item => item.dice &&
+                !gearActions.some(known => known.name === item.name));
+            const source = item => (fight.ranged ? [fight.ranged] : fight.loadout).find(weapon =>
+                weapon?.actions.some(ability => ability.name === item.name));
+            const choose = (item, use, useLabel) => action(item.name, () => {
+                const needed = S.missingElements(fight, item);
+                showAbility(item.name, source(item), use,
+                    needed.length > 0 || (item.cost != null && fight.hero[item.resource] < item.cost), needed, useLabel);
+            });
+            return [group("row", ...actions.map(item => choose(item, () =>
+                step(item.name, state => S.strike(state, item), S.advanceActionRolls))),
+                ...manual.map(item => choose(item, () => customStrike(item, source(item)), "Set up ability"))),
+            fold("Other actions", group("row", action("Resolve a book ability", () => customStrike()),
+                action("Skip attack", () => step("Skip attack", state => { state.phase = "roundEnd"; }))))];
+        }
+        const label = phases[fight.phase] ?? "Continue";
+        return [action(label, () => step(label, S.advance), { primary: true })];
+    }
+
+    function statusPanel(name, fighter, side, editable) {
+        const keys = side === "hero" ? ["health", "stamina", "spirit", "armour"] : ["health", "armour", "defence"];
+        const conditions = Object.keys(fighter.conditions).filter(key => fighter.conditions[key]);
+        const counters = S.statuses.filter(key => fighter.counters[key]).map(key => key + " " + fighter.counters[key]);
+        return section(name, group("grid", ...keys.map(key => {
+            const stat = group("stat", node("small", key), node("strong", fighter[key]));
+            if (editable && (key === "health" || (side === "hero" && key !== "armour"))) {
+                stat.append(group("row", ...[-1, 1].map(amount => action(amount < 0 ? "−1" : "+1",
+                    () => step("Adjust " + side + " " + key, state => {
+                        state[side][key] = Math.max(0, state[side][key] + amount);
+                    }), { disabled: amount < 0 && fighter[key] === 0 }))));
+            }
+            return stat;
+        })), ...([...conditions, ...counters].length ? [node("small", [...conditions, ...counters].join(" · "))] : []));
+    }
+
+    function damageSummary(result) {
+        const amount = result.packets.join(" + ");
+        const defence = result.bypass ? "ignores armour" : result.armour ?
+            result.armour + (result.packets.length > 1 ? " armour per hit" : " armour") : "no armour";
+        const side = result.side === "hero" ? "Hero" : "Enemy";
+        return side + " HP " + result.before + " → " + result.after + " · " +
+            amount + " damage · " + defence + " · " + (result.before - result.after) + " HP lost" +
+            (result.note ? " · " + result.note : "");
+    }
+
+    function attackContext(attack, source) {
+        return group("row", abilityLink(attack.name, source),
+            node("small", "Parry " + (attack.parry ?? "—") + " · Evade " + (attack.evade ?? "—") +
+                " · Damage " + attack.damage));
+    }
+
+    function healthBar(label, current, max) {
+        const bar = node("progress");
+        bar.max = max;
+        bar.value = current;
+        bar.setAttribute("aria-label", label + " health");
+        bar.setAttribute("aria-valuetext", current + " of " + max + " HP");
+        const value = node("span", current + "/" + max, "health-value");
+        value.setAttribute("aria-hidden", "true");
+        return group("health-meter", node("small", label), group("health-track", bar, value));
+    }
+
+    function recordedStep({ label, before, after, result }) {
+        const step = node("li", null, "flow-step");
+        const phase = before?.phase;
+        const moved = before && phase !== after.phase;
+        const attack = S.currentAttack(after);
+        const selectedAttack = phase === "enemySelect" && moved && attack;
+        if (selectedAttack) step.append(attackContext(attack, after.enemy));
+        const recordedRoll = moved && (
+            (phase === "enemySelect" && before.enemy.random) ||
+            ["defenceRoll", "attackRoll", "brokenRoll"].includes(phase) ||
+            (phase === "heroDamage" && after.phase === "applyHeroDamage") ||
+            (phase === "enemyDamage" && after.phase === "applyEnemyDamage")
+        );
+        if (recordedRoll && after.lastRoll) {
+            let summary = "Roll " + formatRoll(after.lastRoll);
+            if (phase === "defenceRoll" && attack) {
+                summary += " vs " + attack[before.response] + (after.hit ? " · Enemy hits" : " · Attack avoided");
+            }
+            if (phase === "attackRoll") {
+                summary += " vs " + before.enemy.defence + (after.phase === "heroDamage" ? " · Hero hits" : " · Miss");
+            }
+            step.append(node("p", summary));
+        }
+        if (result?.kind === "damage") step.append(node("p", damageSummary(result), "damage-result"));
+        else if (before && after.phase !== "finished") {
+            for (const [side, name] of [["hero", "Hero"], ["enemy", "Enemy"]]) {
+                if (before[side].health !== after[side].health) {
+                    step.append(node("p", name + " HP " + before[side].health + " → " + after[side].health));
+                }
+            }
+        }
+        if (after.outcome && after.outcome !== before?.outcome) {
+            step.classList.add("outcome-step");
+            step.append(node("p", after.outcome + " · Starting hero conditions restored."));
+        }
+        if (phase === "recover" && moved) {
+            for (const resource of ["stamina", "spirit"]) {
+                if (before.hero[resource] !== after.hero[resource]) {
+                    step.append(node("p", resource[0].toUpperCase() + resource.slice(1) + " " +
+                        before.hero[resource] + " → " + after.hero[resource]));
+                }
+            }
+        }
+        const routine = new Set(["Start combat", "Start round", "Start next round", "Next round", "Retry encounter",
+            "Resolve defence", "Resolve round end", "Round recovery", "Apply recovery",
+            "Attempt parry", "Attempt evade", "parry", "evade"]);
+        if (!step.childElementCount && routine.has(label)) return null;
+        if (!selectedAttack) step.prepend(node("h4", label));
+        return step;
+    }
+
+    function currentStepTitle(fight) {
+        if (fight.pending.length) return "Pending effect";
+        if (fight.hero.health <= 0 || fight.enemy.health <= 0) return "";
+        if (fight.phase === "defend") return "Choose a defence";
+        if (fight.phase === "attack") return "Choose an attack";
+        return "";
+    }
+
+    function combatTimeline(history, fight, weaponChoices) {
+        const flow = node("ol", null, "combat-flow");
+        const steps = S.combatSteps(history, true);
+        flow.append(...steps.map(recordedStep).filter(Boolean));
+        if (fight.phase !== "finished") {
+            const current = node("li", null, "flow-step current-step");
+            const title = currentStepTitle(fight);
+            current.setAttribute("aria-current", "step");
+            if (title) current.append(node("h4", title));
+            const attack = S.currentAttack(fight);
+            const attackRecorded = steps.some(({ before, after }) => before?.phase === "enemySelect" &&
+                after.phase !== "enemySelect" && after.attackIndex === fight.attackIndex);
+            if (fight.phase === "defend" && attack && !attackRecorded) current.append(attackContext(attack, fight.enemy));
+            current.append(group("stack", group("row",
+                ...(S.canInvoke(fight) ? [action("Use invocation", chooseInvocation)] : []),
+                ...conduct(fight)),
+                ...(weaponChoices.length ? [fold("Change weapon", group("row", ...weaponChoices))] : [])));
+            flow.append(current);
+        }
+        return group("round-flow", node("h3", "Round " + fight.round), flow);
+    }
+
+    function combatScreen() {
+        const history = saved.fight;
+        const fight = history?.present;
+        if (!fight) {
+            root.append(encounterPicker());
+            if (history?.future.length) root.append(action("Redo start combat", () => update(data => {
+                data.fight = S.redo(history);
+            })));
+            return;
+        }
+        const editable = fight.phase !== "finished";
+        const weaponChoices = fight.phase !== "roundStart" || fight.pending.length ? [] : fight.ranged ?
+            [action("Return to original loadout", () => step("Switch to original loadout", state => S.switchWeapon(state, null)))] :
+            (fight.rangedChoice ? [fight.rangedChoice] : saved.hero.weapons.filter(item => item.kind.includes("(RANGED)")))
+                .map(item => action("Equip " + item.name, () =>
+                    step("Equip " + item.name, state => S.switchWeapon(state, weaponWithPrint(item)))));
+        const { hero, enemy } = fight;
+        const maxHealth = S.combatHealthMax(history, saved.hero.maxHealth);
+        const toolbar = section(enemy.name,
+            group("health-bars", healthBar("Hero", hero.health, maxHealth.hero), healthBar("Enemy", enemy.health, maxHealth.enemy)),
+            node("small", hero.stamina + " stamina · " + hero.spirit + " spirit · " + S.effectiveArmour(fight, "hero") + " armour"),
+            ...(fight.elements.length ? [node("small", (fight.invocationName ? fight.invocationName + " · " : "Elements · ") +
+                fight.elements.join(", "))] : []));
+        toolbar.classList.add("combat-toolbar");
+        const navigation = group("row", action("Undo", () => update(data => {
+            data.fight = S.undo(history);
+        }), { disabled: !history.past.length }), ...(history.future.length ? [action("Redo", () => update(data => {
+            data.fight = S.redo(history);
+        }))] : []));
+        toolbar.prepend(group("row combat-heading", toolbar.firstElementChild, navigation));
+        const attacks = enemyAttackTable(enemy, fight.attackIndex);
+        attacks.open = attackTableOpen;
+        attacks.addEventListener("toggle", () => {
+            if (attacks.isConnected) attackTableOpen = attacks.open;
+        });
+        root.append(toolbar, attacks, combatTimeline(history, fight, weaponChoices));
+        if (editable) {
+            const manual = fight.abilities.filter(item => item.trigger === "manual");
+            const controls = fold("Abilities and manual controls",
+                statusPanel("Hero", { ...fight.hero, armour: S.effectiveArmour(fight, "hero") }, "hero", editable),
+                statusPanel(fight.enemy.name, fight.enemy, "enemy", editable),
+                group("row", action("Edit fight state", () => editFight(fight)), action("Apply counters", addCounter),
+                    action("Apply damage", applyDamage),
+                    action("Add ability", addAbility)),
+                ...manual.map(item => action(item.name, () => showAbility(item.name, null,
+                    () => step(item.name, state => S.useAbility(state, item)), !S.available(fight, item)))));
+            controls.open = manualControlsOpen;
+            controls.addEventListener("toggle", () => {
+                if (controls.isConnected) manualControlsOpen = controls.open;
+            });
+            root.append(controls);
+        } else {
+            root.append(action("Retry encounter", () => step("Retry encounter", state => {
+                const initial = history.past.find(entry => entry.state?.phase === "roundStart")?.state;
+                if (!initial) throw Error("The original encounter is unavailable.");
+                for (const key of Object.keys(state)) delete state[key];
+                Object.assign(state, S.copy(initial));
+            })), encounterPicker());
+        }
+    }
+
+    function exportSave() {
+        const json = SunfallSave.encode(saved);
+        const file = new Blob([json], { type: "application/json" });
+        if (file.size > SunfallSave.maxBytes) throw Error("This save is too large to export.");
+        if (globalThis.AndroidSaveFiles) {
+            AndroidSaveFiles.exportSave(json);
+            return;
+        }
+        const link = node("a");
+        const url = URL.createObjectURL(file);
+        link.href = url;
+        link.download = "sunfall-save-" + new Date().toISOString().slice(0, 10) + ".json";
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function reviewSave(json) {
+        const incoming = SunfallSave.decode(json);
+        const { hero, fight } = incoming;
+        modal("Import save", close => [
+            node("p", (hero.name || "Unnamed hero") + " · Book " + hero.book + ", entry " + hero.entry),
+            ...(fight?.present ? [node("p", fight.present.enemy.name + " · Round " + fight.present.round)] : []),
+            node("p", "This will replace the current hero, journal, gear, and combat history."),
+            action("Replace current save", () => {
+                persist(incoming);
+                close();
+                backupMessage = "Save imported.";
+                render();
+            }, { primary: true })
+        ]);
+    }
+
+    function importSave() {
+        if (globalThis.AndroidSaveFiles) {
+            AndroidSaveFiles.importSave();
+            return;
+        }
+        const picker = node("input");
+        picker.type = "file";
+        picker.accept = ".json,application/json";
+        picker.hidden = true;
+        picker.addEventListener("cancel", () => picker.remove(), { once: true });
+        picker.addEventListener("change", async () => {
+            const [file] = picker.files;
+            picker.remove();
+            if (!file) return;
+            try {
+                if (file.size > SunfallSave.maxBytes) throw Error("Choose a save file up to 16 MB.");
+                reviewSave(await file.text());
+            } catch (error) {
+                report(error);
+            }
+        }, { once: true });
+        document.body.append(picker);
+        picker.click();
+    }
+
+    let importChunks = [];
+    globalThis.sunfallBackup = {
+        readChunk(chunk, done) {
+            importChunks.push(chunk);
+            if (!done) return;
+            const json = importChunks.join("");
+            importChunks = [];
+            try { reviewSave(json); } catch (error) { report(error); }
+        },
+        status(type, message) {
+            if (type === "error") {
+                importChunks = [];
+                report(message);
+            } else if (type === "exported") {
+                backupMessage = "Save exported.";
+                if (tab === "Settings") render();
+            }
+        }
+    };
+
+    function settingsScreen() {
+        const status = node("p", backupMessage);
+        status.setAttribute("role", "status");
+        status.hidden = !backupMessage;
+        root.append(section("Save backup",
+            node("p", "Export your hero, gear, journal, fight and undo history as a JSON file."),
+            group("row", action("Export save", exportSave, { primary: true }), action("Import save", importSave)),
+            status));
+    }
+
+    function openTab(name) {
+        tab = name;
+        render();
+        root.scrollTop = 0;
+    }
+
+    function render() {
+        const { hero } = saved;
+        document.querySelector("#location").textContent = (hero.name ? hero.name + " · " : "") +
+            "Book " + hero.book + " / " + hero.entry;
+        root.replaceChildren();
+        const settings = action("Settings", () => openTab("Settings"));
+        if (tab === "Settings") settings.setAttribute("aria-current", "page");
+        settingsEntry.replaceChildren(settings);
+        navigation.replaceChildren(...Object.keys(screens).map(name => {
+            const button = action(name, () => openTab(name));
+            if (tab === name) button.setAttribute("aria-current", "page");
+            return button;
+        }));
+        if (tab === "Settings") settingsScreen();
+        else screens[tab]();
+        if (tab === "Combat") {
+            const current = root.querySelector(".current-step") ?? Array.from(root.querySelectorAll(".outcome-step")).at(-1);
+            requestAnimationFrame(() => { if (current?.isConnected) current.scrollIntoView({ block: "nearest" }); });
+        }
+    }
+
+    const screens = { Hero: heroScreen, Gear: gearScreen, Journal: journalScreen, Dice: diceScreen, Combat: combatScreen };
+    render();
+})();
