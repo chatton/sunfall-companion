@@ -23,6 +23,7 @@ function prepare(name, ability, options = {}) {
     expect(action).toBeDefined();
     S.strike(fight, action);
     if (fight.phase === "attackRoll") S.advance(fight, faces(6, 6));
+    if (fight.phase === "reviewRoll") S.advance(fight);
     expect(fight.phase).toBe("heroDamage");
     return { fight, hero };
 }

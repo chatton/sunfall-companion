@@ -1740,3 +1740,468 @@ test("Shade of Xolocatl's Flame-born option stays distinct from Matador’s Coun
     expect(S.supportedActions(fight).some(move => move.name === "Flame-born")).toBe(true);
     expect(S.matadorCounter(fight)).toBeNull();
 });
+
+test("Mictlan Curse uses the local two-curse rule only while Black Bite is recorded", () => {
+    for (const keywords of [[], ["Black Bite"]]) {
+        const fight = start(2, 492, "RIME SPEAR", hero({ passives: ["Mictlan Curse"], keywords }));
+        expect(fight.hero.counters).toMatchObject({ curse: keywords.length * 2, venom: keywords.length * 2 });
+    }
+});
+
+test("Blood Tithe and Leap of Faith apply the equipped talismans' combat setup", () => {
+    const talismans = [find("talismans", "PATLI’S SORROW"), find("talismans", "ROSARY OF THE MARTYR")];
+    const fight = start(2, 492, "RIME SPEAR", hero({ talismans }));
+    expect(fight.enemy.counters.bleed).toBe(1);
+    expect(fight.freeEvades).toBe(7);
+});
+
+test("Mountain Skin uses five spirit and provides eight armour with Earth for this round", () => {
+    const talismans = [find("talismans", "TITAN’S HEART")];
+    const fight = start(2, 492, "RIME SPEAR", hero({ talismans }), ["earth"]);
+    until(fight, "defend");
+    const applied = S.transition(S.timeline(fight), "Mountain Skin", state => S.useGearAbility(state, "mountainSkin"));
+    expect(applied.present.hero.spirit).toBe(35);
+    expect(S.effectiveArmour(applied.present, "hero")).toBe(8);
+    expect(S.effectiveArmour(S.undo(applied).present, "hero")).toBe(0);
+    defend(applied.present, "evade");
+    until(applied.present, "defend");
+    expect(S.effectiveArmour(applied.present, "hero")).toBe(0);
+});
+
+test("Charred Codex retaliates after an enemy hit, and Cinder Dash waits for a successful free evade", () => {
+    const codices = ["CHARRED CODEX", "WHISPERS OF ASH"].map(name => find("codices", name));
+    const fight = start(1, 412, "BONE SPLINTER", hero({ codices }), ["fire"]);
+    until(fight, "defend");
+    S.useSupply(fight, "codices", 0);
+    S.defend(fight, "take");
+    S.advance(fight);
+    expect(fight.enemy.health).toBe(29);
+    until(fight, "defend");
+    defend(fight, "evade");
+    expect(S.canCinderDash(fight)).toBe(true);
+    expect(S.advanceRoutineSteps(S.timeline(fight)).present.phase).toBe("afterDefence");
+    S.useSupply(fight, "codices", fight.supplies.codices.findIndex(item => item.name === "WHISPERS OF ASH"), high);
+    expect(fight.enemy.health).toBe(22);
+    expect(fight.hero.spirit).toBe(35);
+    expect(S.canCinderDash(fight)).toBe(false);
+});
+
+test("Crackling Shield retaliates on a damaging hit and Stolen Hunger offers a two-counter choice", () => {
+    const codices = ["ANGERED PITCH", "GLUTTON’S FLESH"].map(name => find("codices", name));
+    const fight = start(2, 492, "RIME SPEAR", hero({ codices }), ["water", "wind"]);
+    until(fight, "defend");
+    S.useSupply(fight, "codices", 0);
+    S.defend(fight, "take");
+    S.advance(fight);
+    expect([fight.cracklingShield, fight.enemy.counters.lightning]).toEqual([2, 2]);
+    until(fight, "defend");
+    S.addCounters(fight, "hero", "bleed", 3);
+    S.addCounters(fight, "hero", "drenched", 3);
+    S.useSupply(fight, "codices", fight.supplies.codices.findIndex(item => item.name === "GLUTTON’S FLESH"));
+    S.chooseCounter(fight, "drenched");
+    expect(fight.hero.counters).toMatchObject({ bleed: 3, drenched: 1 });
+});
+
+test("Carrion Gnats applies venom and reduces the next hit, with inventory consumption in the timeline", () => {
+    const item = find("inventory", "CARRION GNATS");
+    const fight = start(2, 492, "RIME SPEAR", hero({ inventory: [item] }));
+    until(fight, "defend");
+    const used = S.transition(S.timeline(fight), "Gnat Swarm", state => S.useSupply(state, "inventory", 0));
+    expect(used.present.enemy.counters.venom).toBe(2);
+    expect(S.undo(used).present.supplies.inventory[0].uses).toBe(item.uses);
+    defend(used.present, "evade");
+    until(used.present, "defend");
+    S.defend(used.present, "take");
+    expect(S.advance(used.present).packets).toEqual([5]);
+});
+
+test("Unspoken Will requires three different opening counters", () => {
+    const talismans = [find("talismans", "SILENT WITNESS")];
+    const fight = start(2, 492, "RIME SPEAR", hero({ talismans }));
+    S.advance(fight);
+    S.chooseCounter(fight, "bleed");
+    expect(() => S.chooseCounter(fight, "bleed")).toThrow("valid counter");
+    S.chooseCounter(fight, "venom");
+    S.chooseCounter(fight, "lightning");
+    expect(fight.enemy.counters).toMatchObject({ bleed: 1, venom: 1, lightning: 1 });
+});
+
+test("Combat item and codex availability follows separate round limits, and undo restores the item", () => {
+    const item = find("inventory", "HEALING POULTICE");
+    const codex = find("codices", "ROTTED BARK");
+    const fight = start(2, 492, "RIME SPEAR", hero({ inventory: [item], codices: [codex] }));
+    expect(S.supplyBlockedReason(fight, "inventory")).toContain("at this point");
+    until(fight, "defend");
+    expect(S.supplyBlockedReason(fight, "inventory")).toBeNull();
+    const applied = S.transition(S.timeline(fight), "Use Healing Poultice", state => S.useSupply(state, "inventory", 0));
+    expect(applied.present.hero.health).toBeGreaterThan(fight.hero.health);
+    expect(S.supplyBlockedReason(applied.present, "inventory")).toContain("already used");
+    expect(S.supplyBlockedReason(applied.present, "codices")).toBeNull();
+    expect(S.undo(applied).present.supplies.inventory[0]).toEqual(item);
+    expect(S.redo(S.undo(applied)).present).toEqual(applied.present);
+});
+
+test("Invocation charms spend a chosen charge and add their printed elements", () => {
+    for (const [name, elements] of [["WATER CHARM", ["water"]], ["EARTH CHARM", ["earth"]], ["LAVA CHARM", ["fire", "earth"]],
+        ["WETLAND CHARM", ["water", "earth"]], ["GOLDEN BOUGH", ["earth", "water"]], ["EMBER RING", ["fire"]]]) {
+        const item = find("inventory", name);
+        const fight = start(2, 492, "RIME SPEAR", hero({ inventory: [item] }));
+        expect(S.invocationSupplyOptions(fight)[0].elements).toEqual(elements);
+        const spell = find("invocations", "INVOCATION OF WIND");
+        const cast = S.transition(S.timeline(fight), "Invoke with " + name, state => S.invoke(state, spell, high, 0));
+        expect(cast.present.elements).toEqual(["wind", ...elements]);
+        expect(cast.present.supplies.inventory[0].uses).toBe(Math.max(0, item.uses - 1));
+        expect(S.undo(cast).present.supplies.inventory[0].uses).toBe(item.uses);
+        if (name === "GOLDEN BOUGH") expect(S.advance(cast.present, high)).toMatchObject({ after: 57, bypass: true });
+    }
+});
+
+test("Shattered Soul rolls separately for each invoked element", () => {
+    const fight = start(2, 492, "RIME SPEAR", hero({ passives: ["Shattered Soul"] }));
+    S.invoke(fight, find("invocations", "INVOCATION OF THE KRAKEN"), dice([1, 3]));
+    expect(fight.hero.health).toBe(39);
+});
+
+function useGear(fight, id, selection, random = high) {
+    const history = S.transition(S.timeline(fight), id, state => S.useGearAbility(state, id, random, selection));
+    expect(S.undo(history).present).toEqual(fight);
+    return history.present;
+}
+
+test("Consume exchanges a chosen active element for health and spirit once on either talisman", () => {
+    for (const name of ["ENTOMBED OBLIVION", "JADE SPIDERS"]) {
+        const fight = start(2, 492, "RIME SPEAR", hero({ talismans: [find("talismans", name)] }), ["water", "earth"]);
+        const used = useGear(fight, "consume", "water");
+        expect([used.elements, used.hero.health, used.hero.spirit]).toEqual([["earth"], fight.hero.health + 3, 46]);
+        expect(S.gearAbilities(used).some(option => option.id === "consume")).toBe(false);
+    }
+});
+
+test("Infection replaces selected bleed with venom and gates on Earth", () => {
+    const fighter = hero({ talismans: [find("talismans", "BLIGHTED SPINNERET")] });
+    for (const elements of [[], ["earth"]]) {
+        const fight = start(2, 492, "RIME SPEAR", fighter, elements);
+        S.addCounters(fight, "enemy", "bleed", 4);
+        if (elements.length) {
+            const used = useGear(fight, "infection", "bleed:3");
+            expect(used.enemy.counters).toMatchObject({ bleed: 1, venom: 3 });
+        } else expect(() => S.useGearAbility(fight, "infection", high, "bleed:3")).toThrow("unavailable");
+    }
+});
+
+test("Moon Spike heals from selected curse and frost, and Midnight Purge clears conditions at a spirit cost", () => {
+    const fighter = hero({ talismans: [find("talismans", "LUMINAR’S PENDANT")] });
+    const fight = start(2, 492, "RIME SPEAR", fighter, ["water"]);
+    S.addCounters(fight, "enemy", "curse", 2);
+    S.addCounters(fight, "enemy", "frost", 1);
+    const healed = useGear(fight, "moonSpike", "curse:2");
+    S.chooseAdditionalCounter(healed, "frost");
+    expect(healed.hero.health).toBe(fight.hero.health + 3);
+    expect(healed.enemy.counters).toMatchObject({ curse: 0, frost: 0 });
+    S.addCounters(healed, "hero", "venom", 6);
+    S.advance(healed);
+    S.addCounters(healed, "hero", "bleed", 3);
+    const purged = useGear(healed, "midnightPurge");
+    expect(purged.hero.conditions).toEqual({});
+    expect(purged.hero.counters.bleed).toBe(0);
+    expect(purged.hero.spirit).toBe(0);
+    S.advance(purged);
+    expect(purged.phase).toBe("brokenRoll");
+});
+
+test("Carried records enable Bog Ward and Moon's Reflection with individual counter choices", () => {
+    const inventory = ["MARSHLAND FETISH", "MOON BOWL"].map(name => find("inventory", name));
+    const fight = start(2, 492, "RIME SPEAR", hero({ inventory }));
+    S.addCounters(fight, "hero", "venom", 3);
+    S.addCounters(fight, "hero", "frost", 2);
+    const warded = useGear(fight, "bogWard", "venom");
+    expect(warded.hero.counters.venom).toBe(1);
+    const reflected = useGear(warded, "moonsReflection", "frost:2");
+    S.chooseAdditionalCounter(reflected, "venom");
+    expect(reflected.enemy.counters).toMatchObject({ frost: 2, venom: 1 });
+    expect(reflected.hero.counters).toMatchObject({ frost: 0, venom: 0 });
+    expect(reflected.hero.spirit).toBe(38);
+});
+
+test("Ascension follows a spent Last Breath, restores the hero, and deals bypass retaliation", () => {
+    const talismans = ["SOUL-RIPPED DISC", "GRAVE DECEIT"].map(name => find("talismans", name));
+    const fight = start(2, 492, "RIME SPEAR", hero({ health: 1, talismans }));
+    S.damage(fight, "hero", 30, true);
+    expect(fight.hero.health).toBe(1);
+    expect(fight.usages.ascension).toBeUndefined();
+    S.damage(fight, "hero", 30, true);
+    expect([fight.hero.health, fight.hero.stamina, fight.hero.spirit]).toEqual([4, 43, 43]);
+    expect(S.advance(fight, high)).toMatchObject({ bypass: true, after: 57 });
+    S.damage(fight, "hero", 30, true);
+    expect(fight.hero.health).toBe(0);
+});
+
+test("Twin Resolve prevents the first frost threshold from forcing prone", () => {
+    const talismans = [find("talismans", "SOULS UNBOUND")];
+    const fight = start(2, 492, "RIME SPEAR", hero({ talismans }));
+    S.addCounters(fight, "hero", "frost", 6);
+    S.advance(fight);
+    expect([fight.hero.stamina, fight.hero.conditions.frost]).toEqual([4, false]);
+    S.addCounters(fight, "hero", "frost", 6);
+    S.advance(fight);
+    expect([fight.hero.stamina, fight.hero.conditions.frost]).toEqual([0, true]);
+});
+
+test("Temporal Shift makes this round's parry and attack succeed without rolling", () => {
+    const talismans = [find("talismans", "FACE OF CHRONOS")];
+    const fight = start(2, 492, "BONE SPLINTER", hero({ agility: 1, might: 1, talismans }));
+    until(fight, "defend");
+    const active = useGear(fight, "temporalShift");
+    S.defend(active, "parry");
+    expect(active.phase).toBe("afterDefence");
+    until(active, "attack");
+    S.strike(active, action(active, "BRITTLE EDGE"));
+    expect(active.phase).toBe("heroDamage");
+    until(active, "defend");
+    S.defend(active, "parry");
+    expect(active.phase).toBe("defenceRoll");
+});
+
+test("Twin Strike grants a successful parry an automatic hit and two bonus d3s", () => {
+    const armourItem = find("armour", "HUNAPUH’S MIRROR");
+    const fight = start(2, 492, "BONE SPLINTER", hero({ armourItem }), ["wind"]);
+    until(fight, "defend");
+    const active = useGear(fight, "twinStrike");
+    defend(active, "parry", low);
+    expect([active.lastRoll.total, active.hit]).toEqual([10, false]);
+    until(active, "attack");
+    S.strike(active, action(active, "BRITTLE EDGE"));
+    expect(active.phase).toBe("heroDamage");
+    S.advance(active, high);
+    expect(S.advance(active).packets).toEqual([10]);
+});
+
+test("Scattered Rain spends one ranged ammo, adds only faces one through three, and triggers Storm Shot", () => {
+    const talismans = [find("talismans", "BONE OF RUNNING SKIES")];
+    const fight = start(4, 369, "TANGLEBOW", hero({ talismans }), ["wind"]);
+    until(fight, "defend");
+    defend(fight, "evade");
+    until(fight, "attack");
+    const fired = useGear(fight, "scatteredRain", undefined, dice([1, 2, 3, 4, 5, 6]));
+    expect([fired.enemy.health, fired.ammo, fired.enemy.counters.lightning, fired.phase]).toEqual([16, 2, 2, "roundEnd"]);
+    expect(S.gearAbilities(fired).some(option => option.id === "scatteredRain")).toBe(false);
+});
+
+test("Moonsick Frenzy from the printed augment spends Dark for four damage and frost", () => {
+    const blade = S.applyAugment(weapon("BONE SPLINTER"), "weapon", find("augments", "MOONSICK FRENZY"));
+    const fight = ready(start(2, 492, blade, hero(), ["dark"]));
+    rollDamage(fight, "MOONSICK FRENZY", low);
+    S.useDamageAddon(fight, "moonsick:dark");
+    expect(S.advance(fight)).toMatchObject({ packets: [6], bypass: true });
+    S.advance(fight);
+    expect(fight.enemy.counters.frost).toBe(1);
+    expect(fight.elements).toEqual([]);
+});
+
+test("Spellbind spends one spirit and skips the codex charge only on a five or six", () => {
+    const talismans = [find("talismans", "TALOC MASK")];
+    const item = find("codices", "ROTTED BARK");
+    for (const [random, price, charges] of [[high, 1, item.uses], [low, 4, item.uses - 1]]) {
+        const fight = start(2, 492, "BONE SPLINTER", hero({ talismans, codices: [item] }));
+        until(fight, "defend");
+        const cast = S.transition(S.timeline(fight), "Use with Spellbind", state =>
+            S.useSupply(state, "codices", 0, random, { spellbind: true }));
+        expect([cast.present.hero.spirit, cast.present.supplies.codices[0].uses]).toEqual([40 - price, charges]);
+        expect(S.effectiveArmour(cast.present, "hero")).toBe(2);
+        expect(S.canSpellbind(cast.present, item)).toBe(false);
+        expect(S.canSpellbind(S.undo(cast).present, item)).toBe(true);
+    }
+});
+
+test("Resonant Core bypasses up to three points of enemy armour only with the augmented weapon", () => {
+    const blade = S.applyAugment(weapon("BONE SPLINTER"), "weapon", find("augments", "RESONANT CORE"));
+    const fight = ready(start(4, 146, blade));
+    rollDamage(fight, "BRITTLE EDGE", low);
+    S.useDamageAddon(fight, "resonance");
+    expect(S.advance(fight)).toMatchObject({ armour: 1, after: 199 });
+});
+
+test("Shadow Mane lets a stamina strike pay with health once", () => {
+    const armourItem = S.applyAugment(find("armour", "BEAST FUR"), "armour", find("augments", "SHADOW MANE"));
+    const fight = ready(start(2, 492, "BONE SPLINTER", hero({ armourItem })));
+    const move = action(fight, "BRITTLE EDGE");
+    const paid = S.transition(S.timeline(fight), "Ferocity", state => S.strike(state, { ...move, ferocity: true }));
+    expect([paid.present.hero.stamina, paid.present.hero.health, paid.present.usages.ferocity.count]).toEqual([40, 38, 1]);
+    expect(S.canFerocity(S.undo(paid).present, move)).toBe(true);
+});
+
+test("Frost Edge coats a chosen equipped weapon and applies frost on a six after damage", () => {
+    const main = weapon("BONE SPLINTER");
+    const off = weapon("LUNAR DANCE");
+    const item = find("codices", "GLACIAL STONE");
+    const character = hero({ talents: ["Dual Wielding"], codices: [item] });
+    const fight = S.start(character, encounter(2, 492), [main, off], ["water"], "SILVER EDGE");
+    S.useSupply(fight, "codices", 0, high, { weapon: off.name });
+    ready(fight);
+    rollDamage(fight, "SILVER EDGE", low);
+    S.advance(fight, high);
+    expect(fight.enemy.counters.frost).toBe(1);
+});
+
+test("Darkling Wretch's counter reduction can be spent across effects in one round", () => {
+    const fight = start(2, 492, "RIME SPEAR", hero({ passives: ["Darkling Wretch"] }));
+    until(fight, "defend");
+    const active = useGear(fight, "darklingWretch");
+    S.addCounters(active, "hero", "frost", 2);
+    S.addCounters(active, "hero", "curse", 2);
+    expect(active.hero.counters).toMatchObject({ frost: 0, curse: 1 });
+    defend(active, "evade");
+    until(active, "defend");
+    expect(S.gearAbilities(active).some(option => option.id === "darklingWretch")).toBe(false);
+});
+
+test("Weapon and move coatings are selected from carried items and last for the fight", () => {
+    const inventory = ["BLOOD OIL", "BURN OIL"].map(name => find("inventory", name));
+    const fight = start(2, 492, "BONE SPLINTER", hero({ inventory }));
+    until(fight, "defend");
+    S.useSupply(fight, "inventory", 0, high, { target: "BRITTLE EDGE" });
+    defend(fight, "parry");
+    until(fight, "attack");
+    expect(strike(fight, "BRITTLE EDGE", low).packets).toEqual([2]);
+    expect(fight.enemy.counters.bleed).toBe(1);
+    until(fight, "defend");
+    const index = fight.supplies.inventory.findIndex(item => item.name === "BURN OIL");
+    S.useSupply(fight, "inventory", index, high, { target: "BONE SPLINTER" });
+    defend(fight, "parry");
+    until(fight, "attack");
+    expect(strike(fight, "BRITTLE EDGE", low).packets).toEqual([3]);
+    expect(fight.enemy.counters.bleed).toBe(2);
+});
+
+test("Siren's Song rerolls one defence die and spends the carried charge", () => {
+    const item = find("inventory", "SIREN’S SONG");
+    const fight = start(2, 492, "BONE SPLINTER", hero({ inventory: [item] }));
+    until(fight, "defend");
+    S.defend(fight, "parry");
+    S.advance(fight, low);
+    const offer = S.reviewDiceOptions(fight).find(option => option.name === item.name);
+    S.replaceReviewedDie(fight, offer.id, 0, undefined, high);
+    expect(fight.lastRoll.total).toBe(13);
+    expect(fight.supplies.inventory[0].uses).toBe(item.uses - 1);
+    S.advance(fight);
+    expect(fight.hit).toBe(false);
+});
+
+test("Vomiting Frog rerolls selected damage dice with their original sides and applies two hero venom", () => {
+    const item = find("inventory", "VOMITING FROG");
+    const fight = ready(start(2, 492, "RIME SPEAR", hero({ inventory: [item] })));
+    rollDamage(fight, "COLD TOUCH", low);
+    const offer = S.damageDiceOptions(fight).find(option => option.name === item.name);
+    S.modifyDamageDice(fight, offer.id, 0, [0, 2], high);
+    expect(S.damagePools(fight)[0].dice).toEqual([3, 1, 3]);
+    expect(fight.hero.counters.venom).toBe(2);
+});
+
+test("Guardian's Eye uses a charge for an automatic parry and a selected attack reroll", () => {
+    const item = find("inventory", "GUARDIAN’S EYE");
+    const fight = start(2, 492, "BONE SPLINTER", hero({ inventory: [item] }));
+    until(fight, "defend");
+    S.useSupply(fight, "inventory", 0);
+    expect(fight.phase).toBe("afterDefence");
+    expect(fight.supplies.inventory[0].uses).toBe(item.uses - 1);
+    until(fight, "attack");
+    S.strike(fight, action(fight, "BRITTLE EDGE"));
+    S.advance(fight, low);
+    expect(S.reviewRerollOptions(fight).some(offer => offer.id === "watchfulGaze")).toBe(true);
+    S.rerollDice(fight, [0], high, "watchfulGaze");
+    expect(fight.phase).toBe("heroDamage");
+});
+
+test("Storm Bullets from a carried item adds its printed d3 plus three on damage review", () => {
+    const item = find("inventory", "TEARS OF THE SKY-FATHER");
+    const fight = ready(start(2, 492, "BONE SPLINTER", hero({ inventory: [item] }), ["wind"]));
+    rollDamage(fight, "BRITTLE EDGE", low);
+    const offer = S.damageAddons(fight).find(option => option.id === "supply:0");
+    expect(offer).toBeDefined();
+    S.useDamageAddon(fight, offer.id, high);
+    expect(fight.hero.spirit).toBe(37);
+    expect(S.advance(fight).packets).toEqual([8]);
+});
+
+test("Shadow Clone offers separate choices for incoming damage and counters and spends clone health", () => {
+    const talismans = [find("talismans", "ENTOMBED OBLIVION")];
+    const fight = start(4, 127, "BONE SPLINTER", hero({ talismans }), ["dark"]);
+    until(fight, "defend");
+    while (!S.currentAttack(fight).name.startsWith("Cold Front")) {
+        defend(fight, "evade");
+        until(fight, "defend");
+    }
+    const active = useGear(fight, "shadowClone");
+    expect(active.shadowClone).toBe(9);
+    expect(active.hero.spirit).toBe(34);
+    S.defend(active, "take");
+    S.advance(active, high);
+    while (!active.pending.length && active.phase === "applyEnemyDamage") S.advance(active, high);
+    const split = S.transition(S.timeline(active), "Redirect one damage", state => S.damageDecision(state, "1"));
+    expect(S.undo(split).present.shadowClone).toBe(9);
+    expect(split.present.shadowClone).toBe(8);
+    expect(split.present.hero.health).toBeLessThan(active.hero.health);
+    expect(split.present.pending[0].kind).toBe("shadowCounter");
+    S.damageDecision(split.present, "1");
+    S.damageDecision(split.present, "0");
+    expect(split.present.shadowClone).toBe(6);
+    expect(split.present.hero.counters).toMatchObject({ frost: 0, drenched: 2 });
+});
+
+test("Polished Plate and carried Golden Glamour roll one die per point of post-armour damage", () => {
+    for (const plate of [true, false]) {
+        const armourItem = plate ? find("armour", "HUNAPUH’S MIRROR") : undefined;
+        const inventory = plate ? [] : [find("inventory", "MUISCA TUNJO")];
+        const fight = start(2, 492, "BONE SPLINTER", hero({ armourItem, armour: armourItem?.armour ?? 0, inventory }));
+        until(fight, "defend");
+        S.defend(fight, "take");
+        S.advance(fight);
+        expect(S.damageReviewOptions(fight).find(option => option.id === "plate").label)
+            .toContain(plate ? "Polished Plate" : "Golden Glamour");
+        const count = fight.pending[0].loss;
+        const saved = S.transition(S.timeline(fight), "Roll for protection", state =>
+            S.damageDecision(state, "plate", dice([5, ...Array.from({ length: count - 1 }, () => 1)])));
+        expect(saved.present.hero.health).toBe(fight.hero.health - count + 1);
+        expect(saved.present.hero.spirit).toBe(36);
+        expect(S.undo(saved).present.hero.spirit).toBe(40);
+    }
+});
+
+test("Cheap Shot and Renewal refund only what the failed action actually paid", () => {
+    for (const [talisman, name, stat] of [
+        ["DARKWATER PENDANT", "BRITTLE EDGE", "stamina"],
+        ["GARLAND OF CEREMONY", "SKY MANTRA", "spirit"]
+    ]) {
+        const character = hero({ might: 1, will: 1, talismans: [find("talismans", talisman)] });
+        const fight = ready(start(2, 492, name === "SKY MANTRA" ? "CHIMING STAFF" : "BONE SPLINTER", character, ["wind"]));
+        const move = action(fight, name);
+        S.strike(fight, move);
+        S.advance(fight, low);
+        expect(fight.hero[stat]).toBe(40 - move.cost);
+        const refund = S.transition(S.timeline(fight), "Refund missed attack", state => S.chooseStrikeEffect(state, "refund"));
+        expect(refund.present.hero[stat]).toBe(40);
+        expect(S.undo(refund).present.hero[stat]).toBe(40 - move.cost);
+    }
+});
+
+test("Dagger Flurry is offered after a dagger deals damage", () => {
+    const fighter = hero({ talismans: [find("talismans", "GRAVEROBBER’S RING")] });
+    const fight = ready(start(2, 492, "BONE SPLINTER", fighter));
+    rollDamage(fight, "BRITTLE EDGE", low);
+    const result = S.advance(fight);
+    expect(fight.pending[0].name).toBe("Dagger Flurry");
+    S.chooseStrikeEffect(fight, "flurry", high);
+    expect(fight.enemy.health).toBe(result.after - 6);
+});
+
+test("Spores from Fungal Bloom heals or retaliates using the printed die bands", () => {
+    const armourItem = S.applyAugment(find("armour", "BEAST FUR"), "armour", find("augments", "FUNGAL BLOOM"));
+    const fight = start(2, 492, "RIME SPEAR", hero({ armourItem, armour: armourItem.armour }));
+    until(fight, "defend");
+    S.defend(fight, "take");
+    const hit = S.advance(fight);
+    S.chooseStrikeEffect(fight, "release", high);
+    expect(fight.hero.health).toBe(hit.after + 6);
+    expect(fight.enemy.health).toBe(54);
+    expect(fight.usages.spores.count).toBe(1);
+});

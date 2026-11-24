@@ -837,7 +837,7 @@
         });
     }
 
-    function chooseInvocation() {
+    function chooseInvocation(fight) {
         const learned = saved.hero.invocations;
         modal("Use invocation", close => {
             if (!learned.length) return [node("p", "Add a learned invocation under Gear → Invocations first."),
@@ -845,9 +845,14 @@
             const choices = group("stack");
             const picked = group("stack");
             picker(() => learned, "Find a learned invocation", invocation => {
+                const supplies = S.invocationSupplyOptions(fight);
+                const item = supplies.length ? select("Invocation item", [["", "None"], ...supplies.map(supply =>
+                    [String(supply.index), supply.name + " · " + supply.elements.join(", ")])], "") : null;
                 picked.replaceChildren(node("p", invocation.name + " · " + (invocation.elements || "No elements set")),
-                    action("Use " + invocation.name, () => {
-                        step("Invoked " + invocation.name, fight => S.invoke(fight, invocation));
+                    ...(item ? [item.element] : []), action("Use " + invocation.name, () => {
+                        const selection = item?.get();
+                        step("Invoked " + invocation.name, state =>
+                            S.invoke(state, invocation, Math.random, selection ? Number(selection) : undefined));
                         close();
                     }, { primary: true }));
             }, choices, invocation => invocation.elements);
@@ -1123,6 +1128,14 @@
                     action("Restore " + amount + " " + resource, () => step(effect.name + " · " + resource,
                         state => S.chooseResource(state, resource)))),
                 ...(effect.optional ? [action("Skip", () => step(effect.name + " · Skip", state => S.chooseResource(state, "skip")))] : []))];
+            if (["damageReview", "shadowCounter"].includes(effect.kind)) return [node("p", effect.name),
+                ...S.damageReviewOptions(fight).map(option => action(option.label, () =>
+                    step(option.label, state => S.damageDecision(state, option.id))))];
+            if (effect.kind === "additionalCounters") return [
+                node("p", effect.name),
+                group("row", ...S.additionalCounterOptions(fight).map(type => action("Remove " + type, () =>
+                    step(effect.name + " · " + type, state => S.chooseAdditionalCounter(state, type))))),
+                action("Done", () => step(effect.name + " · Done", state => S.chooseAdditionalCounter(state)))];
             if (effect.kind === "counterChoice") return [node("p", effect.name + " · " + effect.remaining + " remaining"),
                 group("row", ...S.counterChoiceOptions(fight).map(type => {
                     const label = (effect.change > 0 ? "Apply " : "Remove ") + type;
@@ -1187,7 +1200,7 @@
                             })];
                     });
                 })), ...S.reviewDiceOptions(fight).map(option => action(option.name, () => modal(option.name, close =>
-                    option.indices.map(index => action("Replace die " + (index + 1) + " (" + fight.lastRoll.dice[index] + ")", () => {
+                    option.indices.map(index => action((option.reroll ? "Reroll die " : "Replace die ") + (index + 1) + " (" + fight.lastRoll.dice[index] + ")", () => {
                         step(option.name, state => S.replaceReviewedDie(state, option.id, index, option.skull));
                         close();
                     }))))))];
@@ -1205,6 +1218,13 @@
                 spec.type === "rule" ? "Resolve " + S.currentAttack(fight).name : "Roll enemy damage";
             return [action(label, () => step(label, S.advance), { primary: true })];
         }
+        if (S.canCinderDash(fight)) return [
+            action("Cinder Dash", () => {
+                const index = fight.supplies.codices.findIndex(item => item.uses > 0 && S.codexSpell(item)?.cinderDash);
+                step("Cinder Dash", state => S.useSupply(state, "codices", index));
+            }),
+            ...(S.canReposition(fight) ? [action("Reposition", () => step("Reposition", S.reposition))] : []),
+            action("Continue", () => step("Resolve defence", S.advance))];
         if (S.canReposition(fight)) return [
             action("Reposition", () => showAbility("Reposition", null, () => step("Reposition", S.reposition))),
             action("Continue", () => step("Resolve defence", S.advance))];
@@ -1241,12 +1261,14 @@
             });
             const attackAction = item => {
                 const strike = (move = item) => step(item.name, state => S.strike(state, move), S.advanceActionRolls);
-                if (item.rule !== "CELESTIAL SCARS" || !fight.elements.length) return choose(item, () => strike());
-                return action(item.name, () => modal(item.name, close => [item, ...fight.elements.map(element =>
-                    ({ ...item, sacrificeElement: element }))].map(move => {
+                const choices = [item];
+                if (item.rule === "CELESTIAL SCARS") choices.push(...fight.elements.map(element => ({ ...item, sacrificeElement: element })));
+                if (S.canFerocity(fight, item)) choices.push({ ...item, ferocity: true });
+                if (choices.length === 1) return choose(item, () => strike());
+                return action(item.name, () => modal(item.name, close => choices.map(move => {
                     const costs = Object.entries(S.strikeCosts(fight, move)).filter(([, amount]) => amount > 0);
                     const payment = costs.map(([resource, amount]) => amount + " " + resource).join(" + ") || "Free";
-                    const label = move.sacrificeElement ? "Remove " + move.sacrificeElement : "Keep all elements";
+                    const label = move.sacrificeElement ? "Remove " + move.sacrificeElement : move.ferocity ? "Ferocity" : "Pay normally";
                     return action(label + " · " + payment, () => { strike(move); close(); },
                         { disabled: !S.canAffordStrike(fight, move) });
                 })));
@@ -1446,11 +1468,21 @@
                 })];
             })) : null;
             current.append(group("stack", group("row",
-                ...(S.canInvoke(fight) ? [action("Use invocation", chooseInvocation)] : []),
+                ...(S.canInvoke(fight) ? [action("Use invocation", () => chooseInvocation(fight))] : []),
                 ...conduct(fight)),
-                ...(abilities.length || flux ? [fold("Equipment abilities", group("row", ...(flux ? [flux] : []), ...abilities.map(ability =>
-                    action(ability.name, () => showAbility(ability.name, null, () => step(ability.name,
-                        state => S.useGearAbility(state, ability.id)))))))] : []),
+                group("row combat-supplies", ...["inventory", "codices"].map(key => {
+                    const blocked = S.supplyBlockedReason(fight, key);
+                    const button = action(key === "inventory" ? "Use item" : "Use codex", () =>
+                        chooseSupply(fight, key), { disabled: Boolean(blocked) });
+                    if (blocked) button.title = blocked;
+                    return button;
+                })),
+                ...(abilities.length || flux ? [fold("Equipment abilities", group("row", ...(flux ? [flux] : []), ...abilities.map(ability => action(ability.name, () => {
+                    const use = selection => step(ability.name, state => S.useGearAbility(state, ability.id, Math.random, selection));
+                    if (!ability.selection) return showAbility(ability.name, null, () => use());
+                    return modal(ability.name, close => S.gearSelections(fight, ability.id).map(option =>
+                        action(option.label, () => { use(option.id); close(); })));
+                }))))] : []),
                 ...(weaponChoices.length ? [fold("Change weapon", group("row", ...weaponChoices))] : [])));
             flow.append(current);
         }
@@ -1525,10 +1557,7 @@
                     action("Apply damage", applyDamage),
                     action("Add ability", addAbility),
                     ...(enemy.book === 2 && enemy.entry === 180 && fight.echoes ? [action("Dispel echo (" + fight.echoes + ")",
-                        () => step("Dispel echo", S.dispelEcho))] : []),
-                    ...["inventory", "codices"].map(key => action(key === "inventory" ? "Use item" : "Use codex",
-                        () => chooseSupply(fight, key), { disabled: fight.warSuit || fight.supplyUsed?.[key] === fight.round ||
-                            fight.prone || fight.broken || fight.phase === "roundStart" }))),
+                        () => step("Dispel echo", S.dispelEcho))] : [])),
                 ...(S.canUseGraveAugment(fight, "graveMomentum") ? [action("Grave Momentum", () =>
                     step("Grave Momentum", state => S.useGraveAugment(state, "graveMomentum")))] : []),
                 ...(S.canUseGraveAugment(fight, "graveResolve") ? [action("Grave Resolve", () => modal("Grave Resolve", close =>
@@ -1561,20 +1590,42 @@
         modal(key === "inventory" ? "Use inventory item" : "Use codex", close => {
             const charged = items.map((item, index) => ({ item, index })).filter(({ item }) => item.uses > 0 || S.isPersistent(item));
             if (!charged.length) return [node("p", "No items with uses remaining.")];
-            return charged.map(({ item, index }) => group("stack",
-                node("strong", item.name + " · " + (S.isPersistent(item) ? "Once per fight" : item.uses + (item.uses === 1 ? " use" : " uses"))),
-                ...(item.elements ? [node("small", item.elements)] : []),
-                ...S.gearTraits(item).map(trait => /^\(.+\)$/.test(trait.name) || trait.ruleText
-                    ? node("p", trait.ruleText || trait.name) : abilityLink(trait.name, item)),
-                action(S.supplyEffects(item).length || (key === "codices" && S.codexSpell(item)) ? "Use" : "Spend charge for manual effect", () => {
+            return charged.map(({ item, index }) => {
+                const use = (selection, dismiss = close) => {
                     if (!fight.supplies) step("Load carried supplies", state => {
                         state.supplies = { inventory: S.copy(saved.hero.inventory), codices: S.copy(saved.hero.codices),
                             stash: S.copy(saved.hero.stash ?? []), talismans: S.copy(saved.hero.talismans) };
                         state.supplyUsed = {};
                     }, state => state);
-                    step("Use " + item.name, state => S.useSupply(state, key, index), S.advanceActionRolls);
+                    step("Use " + item.name, state => S.useSupply(state, key, index, Math.random, selection), S.advanceActionRolls);
+                    dismiss();
+                };
+                const cast = spellbind => {
+                    if (key === "inventory") {
+                        const targets = S.supplyTargets(fight, item);
+                        if (targets.length) {
+                            close();
+                            return modal("Choose a weapon or action", done => targets.map(target =>
+                                action(target.label, () => use({ target: target.id }, done))));
+                        }
+                    }
+                    if (key !== "codices" || S.codexSpell(item)?.enchant !== "frostEdge") return use({ spellbind });
+                    const weapons = S.frostEdgeWeapons(fight);
+                    if (weapons.length <= 1) return use({ spellbind });
                     close();
-                })));
+                    return modal("Coat a weapon with Frost Edge", done => weapons.map(weapon =>
+                        action(weapon.name, () => use({ spellbind, weapon: weapon.name }, done))));
+                };
+                return group("stack",
+                    node("strong", item.name + " · " + (S.isPersistent(item) ? "Once per fight" : item.uses + (item.uses === 1 ? " use" : " uses"))),
+                    ...(item.elements ? [node("small", item.elements)] : []),
+                    ...S.gearTraits(item).map(trait => /^\(.+\)$/.test(trait.name) || trait.ruleText
+                        ? node("p", trait.ruleText || trait.name) : abilityLink(trait.name, item)),
+                    group("row",
+                        action(S.supplyEffects(item).length || (key === "codices" && S.codexSpell(item)) ? "Use" : "Spend charge for manual effect",
+                            () => cast(false)),
+                        ...(key === "codices" && S.canSpellbind(fight, item) ? [action("Use with Spellbind", () => cast(true))] : [])));
+            });
         });
     }
 

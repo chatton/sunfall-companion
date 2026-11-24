@@ -61,6 +61,8 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 2 §470 and Book 4 §37 | Sunken Echo offers a fresh roll for the spell just cast within the same round, without a second codex charge. Fanged Abyss holds its rerolls until a later round. |
 | Book 4 §180 | Resilient resolves before Last Breath when both could prevent a defeat. A successful roll restores health lost to damage earlier that round and prevents further health damage for the round. On-hit counters still apply. |
 
+| Book 3 §469 and Book 3 glossary PDF p. 201 | Mictlan Curse uses the local acquisition rule of two curse and two venom counters while Black Bite remains recorded. The glossary lists four curse counters. |
+
 ### Remaining coverage
 
 [The open audit inventory](docs/combat-audit-gaps.tsv) lists remaining armour and talisman traits, inventory rules, codices, passives, augment effects, and printed variants that still need source checks. The independent audit indexed 139 encounters, 573 attack rows, and 350 notes. Encounter row and note counts do not establish correct behavior across every encounter and equipment combination. The six multi-round regression scenarios give execution evidence for the named interactions above.
