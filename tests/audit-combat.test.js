@@ -1322,3 +1322,421 @@ test("the offline catalog contains a separate, valid rulebook PNG for each statu
         expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([116, 116]);
     }
 });
+
+function rollDamage(fight, name, random = high) {
+    S.strike(fight, action(fight, name));
+    until(fight, "heroDamage");
+    S.advance(fight, random);
+}
+
+test("Windblown Obsidian offers Wind Bullets at damage review once, for three spirit with wind", () => {
+    for (const elements of [[], ["wind"]]) {
+        const fight = ready(start(2, 492, "BONE SPLINTER", hero(), elements, weapon("WINDBLOWN OBSIDIAN")));
+        rollDamage(fight, "BRITTLE EDGE", low);
+        expect(S.damageAddons(fight).some(option => option.id === "windBullets")).toBe(Boolean(elements.length));
+        if (!elements.length) continue;
+        const history = S.transition(S.timeline(fight), "Wind Bullets", state => S.useDamageAddon(state, "windBullets"));
+        expect(history.present.hero.spirit).toBe(37);
+        expect(S.undo(history).present.hero.spirit).toBe(40);
+        expect(S.redo(S.undo(history)).present).toEqual(history.present);
+        expect(S.advance(history.present).packets).toEqual([5]);
+        ready(history.present);
+        rollDamage(history.present, "BRITTLE EDGE", low);
+        expect(() => S.useDamageAddon(history.present, "windBullets")).toThrow("unavailable");
+    }
+});
+
+test("Wyrm Prong's Ensnare ignores the next round's check and attack penalties, then expires", () => {
+    const armourItem = find("armour", "BEAST FUR");
+    const fight = ready(start(2, 492, "WYRM PRONG", hero({ armourItem }), ["fire"]));
+    strike(fight, "ENSNARE", low);
+    until(fight, "defend");
+    fight.defencePenalties = [{ from: 2, through: 3, increase: 4, modes: ["parry", "evade"] }];
+    defend(fight, "parry", dice([2, 2]));
+    expect([fight.hit, fight.lastRoll.total]).toEqual([false, 10]);
+    until(fight, "attack");
+    S.strike(fight, action(fight, "BLAZING TEETH"));
+    S.advance(fight, dice([2, 2]));
+    expect([fight.phase, fight.lastRoll.total]).toEqual(["heroDamage", 10]);
+    S.advance(fight, low);
+    S.advance(fight);
+    until(fight, "defend");
+    defend(fight, "evade", dice([2, 2]));
+    expect([fight.hit, fight.lastRoll.total]).toEqual([true, 9]);
+});
+
+test("The Whisper's Shadow Leap adds two to an evade, retaliates on success, and is spent even on failure", () => {
+    for (const [agility, hit] of [[1, true], [2, false]]) {
+        const fight = start(1, 96, "THE WHISPER", hero({ agility }));
+        until(fight, "defend");
+        S.useGearAbility(fight, "shadowLeap");
+        defend(fight, "evade", low);
+        expect(fight.hero.spirit).toBe(36);
+        expect([fight.lastRoll.total, fight.hit]).toEqual([agility + 4, hit]);
+        expect([fight.enemy.health, fight.hero.stamina]).toEqual(hit ? [28, 40] : [27, 43]);
+        until(fight, "defend");
+        expect(S.gearAbilities(fight).some(option => option.id === "shadowLeap")).toBe(false);
+    }
+});
+
+test("Star of the Ages pays either Celestial Scars cost and applies two chosen counters", () => {
+    for (const sacrificed of [undefined, "wind"]) {
+        const fight = ready(start(2, 492, "STAR OF THE AGES", hero(), ["wind", "earth"]));
+        const scars = action(fight, "CELESTIAL SCARS");
+        const cast = S.transition(S.timeline(fight), "Cast Celestial Scars", state => S.strike(state, { ...scars, sacrificeElement: sacrificed }));
+        expect(cast.present.hero.spirit).toBe(sacrificed ? 38 : 36);
+        expect(cast.present.elements).toEqual(sacrificed ? ["earth"] : ["wind", "earth"]);
+        expect(S.undo(cast).present.elements).toEqual(["wind", "earth"]);
+        until(cast.present, "heroDamage");
+        S.advance(cast.present, low);
+        S.advance(cast.present);
+        S.advance(cast.present);
+        S.chooseCounter(cast.present, "frost");
+        S.chooseCounter(cast.present, "venom");
+        expect(cast.present.enemy.counters).toMatchObject({ frost: 1, venom: 1 });
+    }
+});
+
+test("Star of the Ages swaps one active element and restores three spirit once through Elemental Flux", () => {
+    const fight = start(1, 96, "STAR OF THE AGES", hero(), ["wind", "earth"]);
+    expect(() => S.elementalFlux(fight, "wind", "earth")).toThrow("inactive");
+    const history = S.transition(S.timeline(fight), "Elemental Flux", state => S.elementalFlux(state, "wind", "water"));
+    expect(history.present.elements).toEqual(["water", "earth"]);
+    expect(history.present.hero.spirit).toBe(43);
+    expect(S.canElementalFlux(history.present)).toBe(false);
+    expect(S.undo(history).present.elements).toEqual(["wind", "earth"]);
+});
+
+for (const card of C.weapons.filter(item => item.name === "HOWLING GUARD")) {
+    test("Book 2 §" + card.entry + " Howling Guard checks Feral Counter only after an unblockable hit", () => {
+        for (const face of [2, 3]) {
+            const fight = start(1, 412, "BONE SPLINTER", hero(), [], card);
+            until(fight, "defend");
+            S.defend(fight, "take");
+            expect(S.advance(fight).after).toBeLessThan(40);
+            expect(fight.pending[0].kind).toBe("feralCounter");
+            const random = face === 3 ? dice([3, 6]) : dice([2]);
+            const reply = S.advance(fight, random);
+            expect(fight.enemy.health).toBe(face === 3 ? 27 : 30);
+            if (reply) expect(reply.bypass).toBe(true);
+        }
+        const fight = start(1, 96, "BONE SPLINTER", hero(), [], card);
+        until(fight, "defend");
+        S.defend(fight, "take");
+        S.advance(fight);
+        expect(fight.pending.some(effect => effect.kind === "feralCounter")).toBe(false);
+    });
+}
+
+test("Aegis of Mu spends two stamina to negate damage and gives lightning and one improved next-round parry", () => {
+    const fight = start(2, 492, "BONE SPLINTER", hero(), [], weapon("AEGIS OF MU"));
+    until(fight, "defend");
+    S.defend(fight, "take");
+    S.useGearAbility(fight, "shellShock");
+    expect(S.advance(fight).after).toBe(40);
+    expect([fight.hero.stamina, fight.enemy.counters.lightning]).toEqual([38, 3]);
+    until(fight, "defend");
+    defend(fight, "parry", low);
+    expect(fight.hit).toBe(false);
+    until(fight, "attack");
+    S.endStrike(fight);
+    until(fight, "defend");
+    S.defend(fight, "take");
+    expect(S.gearAbilities(fight).some(option => option.id === "shellShock")).toBe(false);
+});
+
+test("Ancient Whispers immediately repeats a combat spell without spirit or a second codex charge", () => {
+    const codex = find("codices", "BOILED SNAKESKIN");
+    const fight = ready(start(2, 492, "BONE SPLINTER", hero({ codices: [codex] }), ["earth"], weapon("ANCIENT WHISPERS")));
+    S.useSupply(fight, "codices", 0);
+    until(fight, "heroDamage");
+    S.advance(fight, low);
+    expect(S.advance(fight).packets).toEqual([2]);
+    const spirit = fight.hero.spirit;
+    const charges = fight.supplies.codices[0]?.uses ?? 0;
+    expect(S.advanceRoutineSteps(S.timeline(fight)).present.phase).toBe("roundEnd");
+    const echoed = S.transition(S.timeline(fight), "Sunken Echo", S.useSunkenEcho);
+    expect(echoed.present.phase).toBe("attackRoll");
+    expect(echoed.present.hero.spirit).toBe(spirit);
+    expect(echoed.present.supplies.codices[0]?.uses ?? 0).toBe(charges);
+    expect(S.undo(echoed).present.usages.sunkenEcho).toBeUndefined();
+    until(echoed.present, "heroDamage");
+    S.advance(echoed.present, high);
+    expect(S.advance(echoed.present).packets).toEqual([12]);
+    expect(echoed.present.round).toBe(1);
+    expect(S.canSunkenEcho(echoed.present)).toBe(false);
+});
+
+test("Hand of the False Sun pays the card's one-stamina Searing Swing option and lowers only the chosen check", () => {
+    const fight = ready(start(4, 146, "HAND OF THE FALSE SUN", hero(), ["fire"]));
+    rollDamage(fight, "SEARING SWING", low);
+    const bonus = S.transition(S.timeline(fight), "Searing Swing", state => S.useDamageAddon(state, "searing:evade", high));
+    expect(bonus.present.hero.stamina).toBe(35);
+    expect(S.undo(bonus).present.hero.stamina).toBe(36);
+    expect(S.advance(bonus.present).packets).toEqual([6]);
+    until(bonus.present, "defend");
+    defend(bonus.present, "evade", dice([2, 2]));
+    expect(bonus.present.hit).toBe(false);
+    expect(bonus.present.defencePenalties).toContainEqual({ from: 2, through: 2, modes: ["evade"], increase: -1 });
+});
+
+test("Lightning Rod removes two hero lightning counters to bypass armour with Crackling Prod", () => {
+    const fight = ready(start(4, 146, "LIGHTNING ROD"));
+    S.addCounters(fight, "hero", "lightning", 3);
+    rollDamage(fight, "CRACKLING PROD", low);
+    const applied = S.transition(S.timeline(fight), "Remove lightning", state => S.useDamageAddon(state, "cracklingProd"));
+    expect(applied.present.hero.counters.lightning).toBe(1);
+    expect(S.undo(applied).present.hero.counters.lightning).toBe(3);
+    expect(S.advance(applied.present)).toMatchObject({ bypass: true, after: 197 });
+});
+
+test("Torchbearer's Fire Wall keeps dealing bypass damage on red attacks across rounds", () => {
+    const fight = start(1, 412, "TORCHBEARER", hero(), ["fire"]);
+    S.useGearAbility(fight, "fireWall");
+    expect(fight.hero.spirit).toBe(36);
+    until(fight, "defend");
+    expect(fight.enemy.health).toBe(24);
+    defend(fight, "evade");
+    for (let round = 2; round <= 4; round++) {
+        if (round <= 3) {
+            ready(fight);
+            S.endStrike(fight);
+        } else {
+            until(fight, "attack");
+            S.endStrike(fight);
+        }
+        expect(fight.enemy.health).toBe(24);
+    }
+    until(fight, "defend");
+    expect(fight.enemy.health).toBe(18);
+});
+
+test("Torchbearer's Ignition adds one damage per chosen enemy counter", () => {
+    const fight = ready(start(4, 146, "TORCHBEARER", hero(), ["fire"]));
+    S.addCounters(fight, "enemy", "bleed", 2);
+    S.addCounters(fight, "enemy", "frost", 1);
+    rollDamage(fight, "IGNITION", low);
+    const before = S.damagePools(fight)[0].total;
+    S.useDamageAddon(fight, "ignition:bleed");
+    S.useDamageAddon(fight, "ignition:frost");
+    expect(fight.enemy.counters).toMatchObject({ bleed: 1, frost: 0 });
+    expect(S.advance(fight).packets).toEqual([before + 2]);
+});
+
+test("Monkey Say offers Rising Uppercut's independent bleed and damage purchases", () => {
+    const fight = ready(start(2, 492, "MONKEY SAY"));
+    rollDamage(fight, "RISING UPPERCUT", low);
+    S.useDamageAddon(fight, "uppercutBleed");
+    S.useDamageAddon(fight, "uppercutDamage");
+    expect(S.damageAddons(fight)).toEqual([]);
+    expect(S.advance(fight).packets).toEqual([7]);
+    S.advance(fight);
+    expect([fight.hero.stamina, fight.freeEvades, fight.enemy.counters.bleed]).toEqual([37, 5, 1]);
+});
+
+test("Brine Hook lets Riptide exchange at most three drenched counters for the chosen resource", () => {
+    const fight = ready(start(2, 492, "BRINE HOOK", hero(), ["water"]));
+    S.addCounters(fight, "enemy", "drenched", 4);
+    rollWeaponChoice(fight, "RIPTIDE", low);
+    expect(fight.pending[0].options).toHaveLength(6);
+    const before = S.timeline(fight);
+    const healed = S.transition(before, "Heal three", state => S.chooseStrikeEffect(state, "health3"));
+    expect([healed.present.hero.health, healed.present.enemy.counters.drenched]).toEqual([43, 1]);
+    const restored = S.transition(S.undo(healed), "Restore two stamina", state => S.chooseStrikeEffect(state, "stamina2"));
+    expect([restored.present.hero.stamina, restored.present.enemy.counters.drenched]).toEqual([39, 2]);
+});
+
+test("Outer Limits earns curse with Dissonant Slice and banks a one-die reroll for a later check", () => {
+    const fight = ready(start(2, 492, "OUTER LIMITS"));
+    S.addCounters(fight, "enemy", "curse", 1);
+    strike(fight, "DISSONANT SLICE", low);
+    expect(fight.enemy.counters.curse).toBe(2);
+    S.useGearAbility(fight, "dissonantSlice");
+    expect(fight.enemy.counters.curse).toBe(0);
+    until(fight, "defend");
+    S.defend(fight, "parry");
+    S.advance(fight, low);
+    expect(S.reviewDiceOptions(fight).find(option => option.id === "dissonantSlice")).toBeDefined();
+    const history = S.transition(S.timeline(fight), "Spend reroll", state => S.replaceReviewedDie(state, "dissonantSlice", 0, undefined, high));
+    expect(history.present.lastRoll.dice).toEqual([6, 1]);
+    expect(history.present.dissonantRerolls).toBe(0);
+    expect(S.undo(history).present.dissonantRerolls).toBe(1);
+    S.advance(history.present);
+    expect(history.present.hit).toBe(false);
+});
+
+test("Espada Rota's Matador’s Counter interrupts only a red attack and leaves a missed attack in play", () => {
+    for (const hit of [false, true]) {
+        const fight = start(1, 412, "ESPADA ROTA");
+        until(fight, "defend");
+        const history = S.transition(S.timeline(fight), "Matador’s Counter", S.useMatadorCounter);
+        expect(history.present.hero.stamina).toBe(37);
+        expect(S.undo(history).present.hero.stamina).toBe(40);
+        S.advance(history.present, hit ? high : low);
+        expect(history.present.phase).toBe(hit ? "heroDamage" : "defend");
+        if (hit) {
+            S.advance(history.present, low);
+            expect(S.advance(history.present).after).toBe(27);
+            expect(history.present.phase).toBe("roundEnd");
+            expect(history.present.hero.health).toBe(40);
+        } else {
+            expect(S.matadorCounter(history.present)).toBeNull();
+            S.defend(history.present, "take");
+            expect(S.advance(history.present).after).toBe(37);
+        }
+    }
+    const blockable = start(1, 96, "ESPADA ROTA");
+    until(blockable, "defend");
+    expect(S.matadorCounter(blockable)).toBeNull();
+});
+
+test("Bloodfang Cane's Entrapment ignores armour and spends venom for a chosen next check", () => {
+    const fight = ready(start(2, 492, "BLOODFANG CANE"));
+    S.addCounters(fight, "enemy", "venom", 1);
+    expect(rollWeaponChoice(fight, "ENTRAPMENT", low).bypass).toBe(true);
+    S.chooseStrikeEffect(fight, "parry");
+    expect(fight.enemy.counters.venom).toBe(0);
+    until(fight, "defend");
+    defend(fight, "parry", dice([1, 2]));
+    expect(fight.hit).toBe(false);
+    expect(fight.checkBonuses).toEqual([]);
+});
+
+test("Cemican's Fanged Abyss adds talent damage, banks high dice, and spends them on future check and damage dice", () => {
+    const fight = ready(start(2, 492, "CEMICAN", hero({ talents: ["Iron Will"] }), ["dark"]));
+    expect(strike(fight, "FANGED ABYSS", dice([5, 6])).packets).toEqual([14]);
+    expect(fight.fangedRerolls).toEqual([{ from: 2, count: 2 }]);
+    until(fight, "defend");
+    S.defend(fight, "parry");
+    S.advance(fight, low);
+    expect(S.reviewDiceOptions(fight).some(option => option.id === "fangedAbyss")).toBe(true);
+    S.replaceReviewedDie(fight, "fangedAbyss", 1, undefined, high);
+    S.advance(fight);
+    until(fight, "attack");
+    rollDamage(fight, "CURSED EDGE", low);
+    S.modifyDamageDice(fight, "fangedAbyss", 0, [0], high);
+    expect(S.damagePools(fight)[0].dice).toEqual([6, 1]);
+    expect(fight.fangedRerolls[0].count).toBe(0);
+});
+
+test("Avarice Hoard's Resilient pauses before a lethal hit, preserves hit counters, and has one roll", () => {
+    for (const saved of [true, false]) {
+        const fight = start(4, 127, "BONE SPLINTER", hero({ health: 1 }), [], weapon("AVARICE HOARD"));
+        until(fight, "defend");
+        // Cold Front applies its printed counters even when the HP damage is ignored.
+        while (!S.currentAttack(fight).name.startsWith("Cold Front")) {
+            defend(fight, "evade");
+            until(fight, "defend");
+        }
+        S.defend(fight, "take");
+        S.advance(fight, high);
+        while (!fight.pending.length && fight.phase === "applyEnemyDamage") S.advance(fight, high);
+        expect(fight.pending[0].kind).toBe("resilient");
+        expect(fight.hero.health).toBe(1);
+        const history = S.transition(S.timeline(fight), "Roll Resilient", state => S.advance(state, saved ? high : low));
+        expect(history.present.hero.health).toBe(saved ? 1 : 0);
+        expect(history.present.hero.counters).toMatchObject({ frost: 1, drenched: 2 });
+        expect(history.present.usages.resilient.count).toBe(1);
+        expect(S.undo(history).present.pending[0].kind).toBe("resilient");
+        if (saved) {
+            S.damage(history.present, "hero", 50, true);
+            expect(history.present.hero.health).toBe(1);
+            until(history.present, "defend");
+            S.damage(history.present, "hero", 50, true);
+            expect(history.present.hero.health).toBe(0);
+        }
+    }
+});
+
+test("Avarice Hoard grants a three-barter Chipped Wealth gemstone after victory if the pack has space", () => {
+    const card = weapon("AVARICE HOARD");
+    for (const count of [0, 12]) {
+        const inventory = Array.from({ length: count }, () => ({ name: "Stone", uses: 0 }));
+        const character = hero({ inventory });
+        const fight = ready(start(1, 96, "BONE SPLINTER", character, [], card));
+        S.damage(fight, "enemy", fight.enemy.health, true);
+        S.advance(fight);
+        expect(fight.outcome).toBe("Victory");
+        expect(S.canClaimChippedWealth(fight)).toBe(!count);
+        if (count) continue;
+        const history = S.transition(S.timeline(fight), "Take gemstone", S.claimChippedWealth);
+        expect(history.present.supplies.inventory).toMatchObject([{ name: "Gemstone", barter: 3 }]);
+        expect(S.canClaimChippedWealth(history.present)).toBe(false);
+        expect(S.undo(history).present.supplies.inventory).toEqual([]);
+        expect(S.redo(S.undo(history)).present).toEqual(history.present);
+    }
+});
+
+test("Sanguine Grasp's Blood Burst spends chosen bleed and adds only 1–3 on its extra d6s", () => {
+    const fight = ready(start(2, 492, "SANGUINE GRASP", hero(), ["wind", "dark"]));
+    S.addCounters(fight, "enemy", "bleed", 4);
+    rollDamage(fight, "BLOOD BURST", low);
+    const paid = S.transition(S.timeline(fight), "Remove three bleed", state => S.useDamageAddon(state, "bloodBurst:3", dice([2, 4, 3])));
+    expect(paid.present.enemy.counters.bleed).toBe(1);
+    expect(paid.present.strike.bloodBurstDice).toEqual([2, 4, 3]);
+    expect(S.undo(paid).present.enemy.counters.bleed).toBe(4);
+    expect(S.advance(paid.present).packets).toEqual([9]);
+});
+
+test("Cracked Darkstone starts with one Dark Fate per two attachment keywords and spends them on defence dice", () => {
+    for (const dark of [false, true]) {
+        const fight = start(2, 492, "CRACKED DARKSTONE", hero({ attachment: 5 }));
+        if (dark) S.invoke(fight, find("invocations", "INVOCATION OF THE NIGHT TIDE"));
+        until(fight, "defend");
+        S.defend(fight, "parry");
+        S.advance(fight, low);
+        expect(S.reviewDiceOptions(fight).some(option => option.id === "darkFate")).toBe(dark);
+        if (!dark) continue;
+        expect(fight.darkFate).toBe(2);
+        S.replaceReviewedDie(fight, "darkFate", 0, undefined, high);
+        expect([fight.darkFate, fight.lastRoll.total]).toEqual([1, 13]);
+        S.advance(fight);
+        until(fight, "attack");
+        S.strike(fight, { name: "Basic Attack", dice: "1d3", attribute: "might" });
+        S.advance(fight, high);
+        expect(S.reviewDiceOptions(fight).some(option => option.id === "darkFate")).toBe(false);
+    }
+});
+
+test("A failed parry can offer both Faithful Guard and Shield Bash and only spends the selected reroll", () => {
+    const shield = C.weapons.find(item => item.name === "SCALED SHIELD" && item.entry === 201);
+    const fight = ready(start(2, 492, "ESPADA DE DIOS", hero(), [], shield));
+    strike(fight, "FAITHFUL GUARD", low);
+    until(fight, "defend");
+    S.defend(fight, "parry");
+    S.advance(fight, low);
+    expect(S.reviewRerollOptions(fight).map(option => option.id)).toEqual(["faithfulGuard", "shieldBash"]);
+    const failed = S.timeline(fight);
+    for (const id of ["faithfulGuard", "shieldBash"]) {
+        const history = S.transition(failed, id, state => S.rerollDice(state, [0, 1], high, id));
+        expect(history.present.hit).toBe(false);
+        expect(history.present.attackModifier).toBe(id === "shieldBash" ? 1 : 0);
+        expect(Boolean(history.present.usages.shieldBash)).toBe(id === "shieldBash");
+        expect(S.reviewRerollOptions(S.undo(history).present)).toHaveLength(2);
+    }
+});
+
+test("Avarice Hoard restores health lost earlier in the round without consuming Last Breath", () => {
+    const character = hero({ health: 7, talismans: [find("talismans", "GRAVE DECEIT")] });
+    const fight = start(2, 492, "BONE SPLINTER", character, [], weapon("AVARICE HOARD"));
+    until(fight, "defend");
+    const before = fight.hero.health;
+    S.damage(fight, "hero", 2, true);
+    S.damage(fight, "hero", 20, true);
+    expect(fight.hero.health).toBe(before - 2);
+    S.advance(fight, high);
+    expect(fight.hero.health).toBe(before);
+    expect(fight.usages.lastBreath).toBeUndefined();
+});
+
+test("Shade of Xolocatl's Flame-born option stays distinct from Matador’s Counter", () => {
+    const fight = start(1, 514, "BONE SPLINTER");
+    for (let round = 1; round <= 2; round++) {
+        ready(fight);
+        S.endStrike(fight);
+    }
+    until(fight, "defend");
+    expect(S.currentAttack(fight).name).toContain("Freezing Touch");
+    expect(S.supportedActions(fight).some(move => move.name === "Flame-born")).toBe(true);
+    expect(S.matadorCounter(fight)).toBeNull();
+});

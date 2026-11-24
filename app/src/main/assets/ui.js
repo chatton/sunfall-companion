@@ -1160,12 +1160,13 @@
                         state => S.defend(state, mode), S.advanceActionRolls), { disabled: !S.canDefend(fight, mode) }));
             if (S.canArtfulDodge(fight)) defence.push(action("Artful Dodger", () =>
                 step("Artful Dodger", S.artfulDodge, S.advanceActionRolls)));
+            if (S.matadorCounter(fight)) defence.push(action("Matador’s Counter", () =>
+                step("Matador’s Counter", S.useMatadorCounter, S.advanceActionRolls)));
             if (counter) defence.push(action("Savage Counter", () => showAbility(counter.name, fight.loadout[0], () =>
                 step("Savage Counter", S.useSavageCounter, S.advanceActionRolls))));
             return defence;
         }
         if (fight.phase === "reviewRoll") {
-            const offer = fight.rollReview.offer;
             return [node("p", formatRoll(fight.lastRoll)), group("row",
                 action("Accept roll", () => step("Accept roll", S.advance, S.advanceActionRolls)),
                 ...(fight.rollReview.kind === "defence" && fight.response === "evade" ?
@@ -1173,19 +1174,19 @@
                         step(item.name, state => S.useSupply(state, "inventory", item.index)))) : []),
                 ...S.reviewSuccessOptions(fight).map(option => action(option.name, () =>
                     step(option.name, state => S.acceptWithAbility(state, option.id), S.advanceActionRolls))),
-                ...(offer ? [action(offer.name, () => {
-                    if (offer.all) return step(offer.name, state => S.rerollDice(state, state.lastRoll.dice.map((die, index) => index)), S.advanceActionRolls);
+                ...S.reviewRerollOptions(fight).map(offer => action(offer.name, () => {
+                    if (offer.all) return step(offer.name, state => S.rerollDice(state, state.lastRoll.dice.map((die, index) => index), Math.random, offer.id), S.advanceActionRolls);
                     modal(offer.name, close => {
                         const fields = fight.lastRoll.dice.flatMap((die, index) => !offer.maxFace || die <= offer.maxFace ?
                             [{ index, input: check("Reroll die " + (index + 1) + " (" + die + ")") }] : []);
                         return [...(offer.remaining ? [node("p", offer.remaining + " dice rerolls remaining")] : []),
                             form(fields.map(({ input }) => input.element), "Reroll selected dice", () => {
                                 const indices = fields.flatMap(({ index, input }) => input.get() ? [index] : []);
-                                step(offer.name, state => S.rerollDice(state, indices), S.advanceActionRolls);
+                                step(offer.name, state => S.rerollDice(state, indices, Math.random, offer.id), S.advanceActionRolls);
                                 close();
                             })];
                     });
-                })] : []), ...S.reviewDiceOptions(fight).map(option => action(option.name, () => modal(option.name, close =>
+                })), ...S.reviewDiceOptions(fight).map(option => action(option.name, () => modal(option.name, close =>
                     option.indices.map(index => action("Replace die " + (index + 1) + " (" + fight.lastRoll.dice[index] + ")", () => {
                         step(option.name, state => S.replaceReviewedDie(state, option.id, index, option.skull));
                         close();
@@ -1212,7 +1213,9 @@
             const pools = S.damagePools(fight);
             const apply = action("Apply hero damage", () => step("Apply hero damage", S.advance),
                 { primary: true, disabled: !pools.some(pool => pool.ready) });
-            return [apply, ...options.map(option => damageDiceAction(fight, option))];
+            return [apply, ...S.damageAddons(fight).map(option => action(option.label, () =>
+                step(option.label, state => S.useDamageAddon(state, option.id)))),
+                ...options.map(option => damageDiceAction(fight, option))];
         }
         if (fight.phase === "attack") {
             const gearActions = S.supportedActions(fight);
@@ -1226,7 +1229,7 @@
                 })), ...gearActions
             ];
             const manual = S.equippedActions(fight).filter(item => item.dice &&
-                item.name.toUpperCase() !== "SAVAGE COUNTER" && !gearActions.some(known => known.name === item.name));
+                !["SAVAGE COUNTER", "MATADOR’S COUNTER"].includes(item.name.toUpperCase()) && !gearActions.some(known => known.name === item.name));
             const source = item => (fight.ranged ? [fight.ranged] : fight.loadout).find(weapon =>
                 weapon?.actions.some(ability => ability.name === item.name));
             const choose = (item, use, useLabel) => action(item.name, () => {
@@ -1236,12 +1239,27 @@
                     (fight.surprise === "weapon" && !item.weapon && !manual.includes(item)), needed, useLabel,
                     manual.includes(item) ? undefined : S.strikeCosts(fight, item));
             });
-            return [group("row", ...actions.map(item => choose(item, () =>
-                step(item.name, state => S.strike(state, item), S.advanceActionRolls))),
+            const attackAction = item => {
+                const strike = (move = item) => step(item.name, state => S.strike(state, move), S.advanceActionRolls);
+                if (item.rule !== "CELESTIAL SCARS" || !fight.elements.length) return choose(item, () => strike());
+                return action(item.name, () => modal(item.name, close => [item, ...fight.elements.map(element =>
+                    ({ ...item, sacrificeElement: element }))].map(move => {
+                    const costs = Object.entries(S.strikeCosts(fight, move)).filter(([, amount]) => amount > 0);
+                    const payment = costs.map(([resource, amount]) => amount + " " + resource).join(" + ") || "Free";
+                    const label = move.sacrificeElement ? "Remove " + move.sacrificeElement : "Keep all elements";
+                    return action(label + " · " + payment, () => { strike(move); close(); },
+                        { disabled: !S.canAffordStrike(fight, move) });
+                })));
+            };
+            return [group("row", ...actions.map(attackAction),
                 ...manual.map(item => choose(item, () => customStrike(item, source(item)), "Set up ability"))),
             fold("Other actions", group("row", action("Resolve a book ability", () => customStrike()),
                 action("Skip attack", () => step("Skip attack", S.endStrike))))];
         }
+        if (S.canSunkenEcho(fight)) return [
+            action("Sunken Echo · Repeat spell", () => step("Sunken Echo", S.useSunkenEcho, S.advanceActionRolls)),
+            action(fight.phase === "roundEnd" ? "End round" : "Start round", () =>
+                step("Skip Sunken Echo", S.advance), { primary: true })];
         const label = phases[fight.phase] ?? "Continue";
         return [action(label, () => step(label, S.advance), { primary: true })];
     }
@@ -1418,10 +1436,19 @@
                 after.phase !== "enemySelect" && after.attackIndex === fight.attackIndex);
             if (fight.phase === "defend" && attack && !attackRecorded) current.append(attackContext(attack, fight.enemy));
             const abilities = S.gearAbilities(fight);
+            const flux = S.canElementalFlux(fight) ? action("Elemental Flux", () => modal("Elemental Flux", close => {
+                const remove = select("Remove", fight.elements.map(element => [element, element]), fight.elements[0]);
+                const choices = ["fire", "wind", "water", "earth", "dark"].filter(element => !fight.elements.includes(element));
+                const add = select("Add", choices.map(element => [element, element]), choices[0]);
+                return [form([remove.element, add.element], "Replace element", () => {
+                    step("Elemental Flux", state => S.elementalFlux(state, remove.get(), add.get()));
+                    close();
+                })];
+            })) : null;
             current.append(group("stack", group("row",
                 ...(S.canInvoke(fight) ? [action("Use invocation", chooseInvocation)] : []),
                 ...conduct(fight)),
-                ...(abilities.length ? [fold("Equipment abilities", group("row", ...abilities.map(ability =>
+                ...(abilities.length || flux ? [fold("Equipment abilities", group("row", ...(flux ? [flux] : []), ...abilities.map(ability =>
                     action(ability.name, () => showAbility(ability.name, null, () => step(ability.name,
                         state => S.useGearAbility(state, ability.id)))))))] : []),
                 ...(weaponChoices.length ? [fold("Change weapon", group("row", ...weaponChoices))] : [])));
@@ -1519,6 +1546,8 @@
         } else {
             const outcome = fight.outcome === "Defeat" ? enemy.resolution?.defeat : enemy.resolution?.victory;
             if (outcome) root.append(section("Encounter outcome", node("p", outcome)));
+            if (S.canClaimChippedWealth(fight)) root.append(action("Chipped Wealth · Take gemstone (3 barter)", () =>
+                step("Claim Chipped Wealth", S.claimChippedWealth, state => state)));
             const retries = enemy.resolution?.retries;
             if (fight.outcome === "Defeat" && (retries == null || (fight.retries ?? 0) < retries)) {
                 root.append(action("Retry encounter", () => update(data => setFight(data, S.restartCombat(history, data.hero, true)))));

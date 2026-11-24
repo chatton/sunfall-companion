@@ -116,6 +116,11 @@ const hero = () => ({ ...S.createHero(), might: 6, agility: 6, will: 6 });
 const keyOf = ({ book, page, name }) => [book, page, name].join("/");
 const byCard = new Map(weapons.map(card => [keyOf(card), card]));
 const placeholders = new Set(["(+ WEAPON ABILITY)"]);
+// These reactions and the victory reward have dedicated timing tests in audit-combat.test.js.
+const dedicatedReactions = new Set([
+    "WIND BULLETS", "SHADOW LEAP", "ELEMENTAL FLUX", "FERAL COUNTER", "SHELL SHOCK", "SUNKEN ECHO",
+    "FIRE WALL", "MATADOR’S COUNTER", "RESILIENT", "CHIPPED WEALTH", "DARK FATE"
+]);
 
 function openRound(fight) {
     if (fight.phase === "nextRound") S.advance(fight, high);
@@ -142,20 +147,6 @@ function completeAttack(fight, action) {
     S.advance(fight, high);
     expect(fight.phase).toBe("applyHeroDamage");
     return S.advance(fight, high);
-}
-
-function manualBaseAction(card, action) {
-    if (!action.dice) return null;
-    const source = S.findAbility(abilities, action.name, card);
-    const ranged = card.kind.includes("(RANGED)");
-    const attribute = /\bmake an attack roll using (might|will)\b/i.exec(source?.text ?? "")?.[1]?.toLowerCase();
-    if (!attribute && !ranged) return null;
-    const costs = {};
-    if (!ranged) for (const [, amount, resource] of (source?.cost ?? "").matchAll(/(\d+) (stamina|spirit|health)\b/g)) {
-        costs[resource] = (costs[resource] ?? 0) + Number(amount);
-    }
-    return { name: action.name, dice: action.dice, elements: action.elements, costs, ranged, attribute,
-        resource: attribute === "will" ? "spirit" : "stamina", weapon: true, bypass: ranged || /ignoring armour/i.test(source?.text ?? "") };
 }
 
 function freeEvade(card, elements = []) {
@@ -452,15 +443,9 @@ for (const printed of printedCards) {
                 while (fight.pending.length) S.advance(fight, high);
                 expect(fight.enemy.health).toBe(26);
             });
-            else {
-                test.todo(labelWithAction + " resolves its printed effect");
-                const manual = manualBaseAction(card, printedAction);
-                if (manual) test(labelWithAction + " can use the manual base-strike path", () => {
-                    const fight = readyAttack(card, manual.elements);
-                    const ammo = fight.ammo;
-                    const result = completeAttack(fight, manual);
-                    expect(result.packets).toEqual([S.roll(printedAction.dice, high).total]);
-                    if (manual.ranged) expect(fight.ammo).toBe(ammo - 1);
+            else if (!dedicatedReactions.has(printedAction.name)) {
+                test(labelWithAction + " has a printed-effect test", () => {
+                    throw Error("Add a printed-effect exercise for " + labelWithAction);
                 });
             }
             continue;
