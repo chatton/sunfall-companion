@@ -225,6 +225,7 @@
         const talentList = ["Athletics", "Celestial Lore", "Cosmic Wisdom", "Dual Wielding", "Forager",
             "Insight", "Iron Will", "Moon Cant", "Performance", "Pictography"];
         const talents = new Set(hero.talents);
+        const carriedTalents = S.effectiveTalents(hero).filter(value => !talents.has(value));
         const selectedTalents = group("row");
         const talentPicker = group("stack");
         const drawTalents = () => selectedTalents.replaceChildren(...Array.from(talents, value =>
@@ -237,7 +238,7 @@
         root.append(section("Hero sheet", form([
             name.element, group("grid", ...attrs.map(([, f]) => f.element)),
             ...conditions.map(([, , current, max]) => group("grid", current.element, max.element)),
-            fold("Talents", selectedTalents, talentPicker)
+            fold("Talents", selectedTalents, ...carriedTalents.map(value => node("p", value + " · from carried gear")), talentPicker)
         ], "Save hero", () => heroChange(hero => {
             hero.name = name.get();
             for (const [key, f] of attrs) hero[key] = f.get();
@@ -399,13 +400,28 @@
         }
         return fold(label + " (" + records.length + ")", ...records.map((record, index) =>
             key === "journal" ? action(describe(record), () => edit(index)) :
-                group("row gear-item", node("span", describe(record)), action("Modify", () => edit(index), { disabled: locked }),
+                group("row gear-item", node("span", describe(record)),
+                    ...(S.isCursedItem(record) ? [node("small", "Cursed Eye · must remain carried")] :
+                        [action("Modify", () => edit(index), { disabled: locked })]),
                     ...moveTalisman(record, index),
-                    ...(["inventory", "stash"].includes(key) ? [action(key === "inventory" ? "Stash" : "Carry", () => heroChange(hero => {
+                    ...(key === "inventory" && record.uses > 0 && S.gearTraits(record).some(trait => trait.name === "TRANSCRIBE") ?
+                        [action("Transcribe", () => chooseCodexToCopy(index), { disabled: activeFight || !saved.hero.codices.length || saved.hero.codices.length >= 6 })] : []),
+                    ...(key === "inventory" && record.preservedAugment ?
+                        [action("Bind augment", () => chooseAugment(index), { disabled: activeFight })] : []),
+                    ...((key === "stash" || (key === "inventory" && !S.isCursedItem(record))) ?
+                        [action(key === "inventory" ? "Stash" : "Carry", () => heroChange(hero => {
                         const destination = key === "inventory" ? "stash" : "inventory";
                         (hero[destination] ??= []).push(hero[key].splice(index, 1)[0]);
                     }), { disabled: activeFight || (key === "stash" && saved.hero.inventory.length >= 12) })] : []))),
         action("Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) }));
+    }
+
+    function chooseCodexToCopy(itemIndex) {
+        modal("Copy a codex", close => saved.hero.codices.map((codex, codexIndex) =>
+            action(codex.name + " · Copy with 1 use", () => {
+                heroChange(hero => S.transcribeCodex(hero, itemIndex, codexIndex));
+                close();
+            })));
     }
 
     function itemSummary(key, item) {
@@ -525,36 +541,40 @@
             listEditor("Stash", "stash", inventoryFields, r => r.name, undefined, "Find item to store"),
             listEditor("Codices", "codices", [["name", "Name"], ["uses", "Uses", true], ["elements", "Elements"], ["notes", "Effect"]], r => r.name, 6, "Find codex"),
             listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], r => r.name, undefined, "Find invocation"),
-            section("Augments", action("Apply augment", chooseAugment)));
+            section("Augments", action("Apply augment", () => chooseAugment())));
     }
 
-    function chooseAugment() {
+    function chooseAugment(preservedIndex) {
         const hero = saved.hero;
-        modal("Apply augment", close => {
+        const carried = preservedIndex != null;
+        modal(carried ? "Bind preserved augment" : "Apply augment", close => {
             const targets = [...hero.weapons.map((item, index) => ({ item, index, slot: "weapon" })),
                 ...hero.talismans.map((item, index) => ({ item, index, slot: "talisman" })),
                 ...(hero.armourItem ? [{ item: hero.armourItem, slot: "armour" }] : [])];
             const results = group("stack");
-            const picker = catalogPicker("augments", "Find augment", augment => {
+            const renderOptions = augment => {
                 const eligible = targets.flatMap(({ item, index, slot }) => {
-                    let updated;
-                    try { updated = S.applyAugment(item, slot, augment); }
+                    try { S.applyAugment(item, slot, augment); }
                     catch (error) { return []; }
-                    if (slot === "talisman") {
-                        updated.health = S.talismanHealthBonus([item], catalog.talismans) + S.augmentEffect(augment).health;
-                    }
                     return [action("Apply to " + item.name, () => {
+                        heroChange(hero => S.bindAugment(hero, slot, index, augment, catalog.talismans, preservedIndex));
                         close();
-                        heroChange(hero => {
-                            if (slot === "armour") hero.armourItem = updated;
-                            else hero[slot === "weapon" ? "weapons" : "talismans"][index] = updated;
-                        });
                     })];
                 });
+                const vessel = carried || (saved.fight?.present && saved.fight.present.phase !== "finished") ? -1 :
+                    hero.inventory.findIndex(item => item.uses > 0 && S.gearTraits(item).some(trait => trait.name === "PRESERVATION"));
                 results.replaceChildren(node("p", augment.details.join(" ")),
-                    ...(eligible.length ? eligible : [node("p", "No owned equipment meets these requirements.")]));
-            }, item => item.details.join(" "));
-            return [picker, results];
+                    ...(eligible.length ? eligible : [node("p", "No owned equipment meets these requirements.")]),
+                    ...(vessel < 0 ? [] : [action("Preserve in Amber Vessel", () => {
+                        heroChange(hero => S.preserveAugment(hero, vessel, augment));
+                        close();
+                    })]));
+            };
+            if (carried) {
+                renderOptions(hero.inventory[preservedIndex]);
+                return [results];
+            }
+            return [catalogPicker("augments", "Find augment", renderOptions, item => item.details.join(" ")), results];
         });
     }
 
@@ -1191,6 +1211,16 @@
         if (S.combatEnded(fight)) {
             return [action("Resolve outcome", () => step("Resolve outcome", S.advance), { primary: true })];
         }
+        const brokenOptions = S.brokenDiceOptions(fight);
+        if (brokenOptions.length) return [
+            node("p", formatRoll(fight.lastRoll) + " · " + fight.brokenDamage + " damage"),
+            action("Apply broken damage", () => step("Apply broken damage", S.advance), { primary: true }),
+            ...brokenOptions.map(option => action(option.name, () => modal(option.name, close =>
+                option.indices.map(index => action("Change die " + (index + 1) + " (" + fight.lastRoll.dice[index] + ") to 6", () => {
+                    step(option.name, state => S.replaceBrokenDie(state, option.id, index));
+                    close();
+                })))))
+        ];
         if (fight.phase === "defend") {
             const counter = S.savageCounter(fight);
             const evade = fight.evadeChecksMade ? "Evade again" : "Evade";

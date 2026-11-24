@@ -65,6 +65,12 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 4 §35 and glossary PDF p. 197 | Mind Well refers to current Spirit after the hero becomes Broken. The hero has zero Spirit at the start of a Broken round, so the app applies the bonus once after normal Broken recovery, using the amount just restored. Water must be present at recovery. |
 | Book 2 §278 and Book 4 §369 | Flourish replaces a carried weapon with another of the same type and spends the round's attack. A ranged replacement brings its printed ammunition. In the Flesh Cloud fight, the book's defeat condition still applies as soon as the current weapon runs out of ammo. |
 | Books 1 §118, 2 §§61, 71, 300, 3 §§25, 60, 472, and 4 §439 | The challenge roller offers applicable inventory and Echo of Knowing after rolling and before the player follows the book’s result. Spent charges and Echo uses are undoable from the Dice screen. |
+| Book 4 §322 | Pox Fungus adds damage during attack damage review. The app treats bleed and venom as properties of eligible actions, including coatings and actions whose counter application depends on a roll. The bonus uses the action's armour handling. |
+| Book 2 §412 and Book 3 §63 | Poison Cloud is applied once per fight to the opponent selected when used. Its recurring health loss ignores armour and stays with that opponent if the player changes targets. |
+| Book 1 §302, Book 4 §67, and Book 2 §492 | Fire Aura and Flame Shield deal fire damage. A fire-immune target can still take the weapon's non-fire damage. |
+| Book 1 Becoming Broken, Book 4 §§335 and 407 | Beyond the Grave and Shadow Luck can change a die before Broken damage is applied. The Spirit restored by the replacement carries through the round's recovery. |
+| Book 3 §248 and glossary PDF p. 200 | Artificer Arm uses the acquisition section's loadout restrictions. The glossary additionally bars two-handed weapons. The printed reduction applies when a source would deal exactly one bleed counter. |
+| Book 4 §48 | The Sorcerer's Tear stays carried and supplies Cursed Eye directly. A legacy passive-only save still gets the same combat effect. |
 
 ### Remaining coverage
 
