@@ -337,7 +337,7 @@
             bonus: bonusDiceTotal, effect: fight => strikeCounters(fight, "lightning", 2) },
         "TIDAL POOL": { cost: 3, resource: "spirit", effect: fight => {
             strikeCounters(fight, "drenched", 2);
-            defencePenalty(fight, -1);
+            fight.tidalPoolRound = fight.round + 1;
         } },
         "WINTER’S BITE": { cost: 4, accuracy: -1, effect: (fight, dice) => strikeCounters(fight, "frost", sixes(dice)) },
         "BLOOD DRIVE": { cost: 4, accuracy: -1,
@@ -462,6 +462,8 @@
         if (amount) addCounters(fight, "enemy", status, amount, fight.strike?.targetIndex);
     }
 
+    const pistolAbilityIds = ["staggerShot", "explosiveShot", "ripshotRound", "unstableKnockback"];
+
     function damagePools(fight) {
         const pools = fight.damagePools ?? [fight.lastRoll];
         const rule = weaponRules[fight.strike.rule];
@@ -472,6 +474,7 @@
             const modifier = baseModifier + (rule?.bonus?.(fight, appliedDice) ?? 0) + (fight.strike.damageBonus ?? 0) +
                 (fight.strike.weapon ? fight.itemWeaponBonuses?.[strikeWeapon(fight)?.name] ?? 0 : 0) +
                 (fight.strike.weapon && fight.hero.health <= 10 && equippedTrait(fight, "LAST STAND") ? 1 : 0) +
+                (pistolAbilityIds.includes(fight.strike.id) && carriedTrait(fight, "TRIGGER HAPPY") ? 1 : 0) +
                 (fight.bloodStoked?.round === fight.round ? fight.bloodStoked.amount : 0) +
                 (fight.chargedAssaultRound === fight.round ? 2 : 0) +
                 (fight.strike.windRush && fight.lastWindRush === fight.round - 1 ? fight.hero.will : 0) +
@@ -532,6 +535,7 @@
         if (id === "fangedAbyss") return (fight.fangedRerolls ?? []).find(bank => bank.from <= fight.round && bank.count)?.count ?? 0;
         if (id === "darkFate") return fight.elements.includes("dark") ? fight.darkFate ?? 0 : 0;
         if (id === "charm") return !fight.usages.charm && equippedTrait(fight, "CHARM") ? 1 : 0;
+        if (id === "purgingCharm") return !fight.usages.purgingCharm && equippedTrait(fight, "PURGING CHARM") ? 1 : 0;
         if (id === "rhythmicStrike") return fight.rhythmicRerolls ?? 0;
         return fight.dissonantRerolls ?? 0;
     }
@@ -540,7 +544,11 @@
         if (id === "fangedAbyss") fight.fangedRerolls.find(bank => bank.from <= fight.round && bank.count).count--;
         else if (id === "darkFate") fight.darkFate--;
         else if (id === "charm") fight.usages.charm = { count: 1, round: fight.round };
-        else if (id === "rhythmicStrike") fight.rhythmicRerolls--;
+        else if (id === "purgingCharm") {
+            fight.usages.purgingCharm = { count: 1, round: fight.round };
+            fight.hero.health += 2;
+            queueCounterChoice(fight, "Purging Charm", "hero", statuses, 2, -1);
+        } else if (id === "rhythmicStrike") fight.rhythmicRerolls--;
         else fight.dissonantRerolls--;
     }
 
@@ -658,7 +666,7 @@
             const offer = (id, name, indices, min, max) => {
                 if (indices.length >= min) options.push({ id, name, pool: pool.index, indices, min, max });
             };
-            for (const [id, name] of [["fangedAbyss", "Fanged Abyss"], ["charm", "Charm"], ["rhythmicStrike", "Rhythmic Strike"]]) {
+            for (const [id, name] of [["fangedAbyss", "Fanged Abyss"], ["charm", "Charm"], ["rhythmicStrike", "Rhythmic Strike"], ["purgingCharm", "Purging Charm"]]) {
                 if (rerollBank(fight, id)) offer(id, name + " · reroll one damage die", all, 1, 1);
             }
             for (const supply of rerolls) {
@@ -699,12 +707,12 @@
 
     function modifyDamageDice(fight, id, index, indices = [], random = Math.random) {
         const option = damageDiceOptions(fight).find(choice => choice.id === id && choice.pool === index);
-        if (!option || new Set(indices).size !== indices.length || indices.length < option.min || indices.length > option.max ||
+        if (fight.pending.length || !option || new Set(indices).size !== indices.length || indices.length < option.min || indices.length > option.max ||
             indices.some(position => !option.indices.includes(position))) throw Error("Choose valid dice for this ability.");
         const pool = fight.damagePools[index];
         const sides = Number(diceRoll.exec(fight.strike.dice)?.[2]);
         if (id.startsWith("supply:")) return useSupply(fight, "inventory", +id.slice(7), random, { pool: index, indices });
-        if (["fangedAbyss", "charm", "rhythmicStrike"].includes(id)) {
+        if (["fangedAbyss", "charm", "rhythmicStrike", "purgingCharm"].includes(id)) {
             spendReroll(fight, id);
             pool.dice[indices[0]] = roll("1d" + sides, random).total;
             delete pool.replacements?.[indices[0]];
@@ -952,6 +960,10 @@
             keywords: [...hero.keywords], talents: [...hero.talents], passives: [...hero.passives], special: [...hero.special],
             attachment: hero.attachment, attrition: hero.attrition ?? 0
         };
+        if (fight.loadout.some(item => item?.kind === "PISTOL")) {
+            const equipped = new Set(fight.loadout.filter(item => item?.kind === "PISTOL").map(pistolIdentity));
+            fight.reservePistols = copy(hero.weapons.filter(item => item.kind === "PISTOL" && !equipped.has(pistolIdentity(item))));
+        }
         syncCombatSupplies(fight, hero);
         if (passive(fight, "Moon Radiant")) fight.hero.immune.push("curse");
         if (passive(fight, "Mictlan Curse") && hasKeyword(fight, "black bite")) {
@@ -1164,6 +1176,7 @@
                 label: action.name
             }));
         }
+        if (effects.some(effect => effect.kind === "flashInThePan")) return spentPistols(fight);
         return [];
     }
 
@@ -1182,10 +1195,12 @@
         const effects = supplyEffects(item);
         if (effects.some(effect => ["weaponBoost", "actionStatus"].includes(effect.kind)) &&
             !supplyTargets(fight, item).some(target => target.id === selection?.target)) throw Error("Choose an equipped weapon or action.");
-        const pistolIds = equippedActions(fight).map(action => weaponRules[action.name]?.id)
-            .filter(id => ["staggerShot", "explosiveShot", "ripshotRound", "unstableKnockback"].includes(id));
         if (effects.some(effect => effect.kind === "execution") && targetOf(fight, "enemy").health > 10) throw Error("Execution requires 10 enemy health or less.");
-        if (effects.some(effect => effect.kind === "flashInThePan") && !pistolIds.some(id => fight.usages[id])) throw Error("Equip a pistol with a spent ability.");
+        const reloads = effects.some(effect => effect.kind === "flashInThePan") ? spentPistols(fight) : null;
+        if (reloads && !reloads.length) throw Error("Equip a pistol with a spent ability.");
+        const reload = reloads?.find(option => option.id === selection?.target) ??
+            (reloads?.length === 1 && selection?.target == null ? reloads[0] : null);
+        if (reloads && !reload) throw Error("Choose an equipped pistol with a spent ability.");
         if (effects.some(effect => effect.kind === "chainLightning") && fight.hero.spirit < 3) throw Error("Insufficient spirit.");
         for (const effect of effects) {
             if (effect.kind === "counterChoice" && !effect.types.some(type => fight.hero.counters[type])) {
@@ -1254,7 +1269,7 @@
             if (effect.kind === "execution") damage(fight, "enemy", targetOf(fight, "enemy").health, true);
             if (effect.kind === "poisonCloud") fight.poisonCloud = true;
             if (effect.kind === "oneShot" && roll("1d6", random).total >= 3) damage(fight, "enemy", 10, true);
-            if (effect.kind === "flashInThePan") for (const id of pistolIds) delete fight.usages[id];
+            if (effect.kind === "flashInThePan") for (const { id } of reload.abilities) delete fight.usages[id];
             if (effect.kind === "fickleFates") {
                 const face = roll("1d6", random).total;
                 if (face <= 2) damage(fight, "hero", 1, true);
@@ -1579,6 +1594,8 @@
         { id: "purification", name: "Purification", once: true, cleanseAll: true },
         { id: "fortitude", name: "Fortitude", once: true, restore: { stamina: 2 } },
         { id: "equilibrium", name: "Equilibrium", once: true, equalize: true },
+        { id: "captainsFavour", name: "Captain’s Favour", once: true, selection: true },
+        { id: "quickdraw", name: "Quickdraw", carried: true, selection: true },
         { id: "mountainSkin", name: "Mountain Skin", cost: 5, elementalArmour: true },
         { id: "ravenousSwarm", name: "Ravenous Swarm", once: true, incoming: true, negate: true, damage: "1d3", stripArmour: true },
         { id: "splinteredWeb", name: "Splintered Web", once: true, incoming: true, elements: ["earth"], reduce: 4,
@@ -1623,7 +1640,35 @@
     ];
 
     function carriedTrait(fight, name) {
-        return !fight.warSuit && fight.supplies?.inventory.some(item => gearTraits(item).some(trait => hasPrintedTrait(trait, name)));
+        return !fight.warSuit && fight.supplies?.inventory?.some(item => gearTraits(item).some(trait => hasPrintedTrait(trait, name)));
+    }
+
+    function spentPistolAbilities(fight, actions = equippedActions(fight)) {
+        return actions.flatMap(action => {
+            const id = weaponRules[action.name]?.id;
+            return pistolAbilityIds.includes(id) && fight.usages[id]?.count > 0 ? [{ id, label: action.name }] : [];
+        });
+    }
+
+    function spentPistols(fight) {
+        const loadout = fight.ranged ? [fight.ranged] : fight.loadout;
+        return loadout.flatMap(weapon => {
+            if (!weapon?.kind.startsWith("PISTOL")) return [];
+            const abilities = spentPistolAbilities(fight, weapon.actions);
+            return abilities.length ? [{ id: pistolIdentity(weapon), label: weapon.name, abilities }] : [];
+        });
+    }
+
+    function pistolIdentity(item) {
+        return item.id ?? item.name;
+    }
+
+    function quickdrawOptions(fight) {
+        if (fight.ranged || !["roundStart", "defend", "attack", "roundEnd"].includes(fight.phase)) return [];
+        return fight.loadout.flatMap((current, slot) => current?.kind !== "PISTOL" ? [] :
+            (fight.reservePistols ?? []).map((replacement, index) => ({
+                id: slot + ":" + index, slot, index, label: "Swap " + current.name + " for " + replacement.name
+            })));
     }
 
     function gearSelections(fight, id) {
@@ -1637,6 +1682,10 @@
             }
         };
         if (id === "consume") return fight.elements.map(type => ({ id: type, type, label: "Remove " + type }));
+        if (id === "captainsFavour") {
+            return fight.talents.includes("Dual Wielding") ? spentPistolAbilities(fight) : [];
+        }
+        if (id === "quickdraw") return quickdrawOptions(fight);
         if (id === "infection") quantities(["bleed"], enemy, 5);
         if (id === "moonSpike") quantities(["curse", "frost"], enemy, Infinity);
         if (id === "bogWard") {
@@ -1724,6 +1773,13 @@
             if (fight.hero.health) queueAdditionalCounters(fight, "Scar of Sacrifice", "hero", statuses, null, "damage");
         }
         if (id === "temporalShift") fight.temporalShiftRound = fight.round;
+        if (id === "captainsFavour") fight.usages[selected.id].count--;
+        if (id === "quickdraw") {
+            const replacement = fight.reservePistols[selected.index];
+            fight.reservePistols = fight.reservePistols.filter(item => pistolIdentity(item) !== pistolIdentity(replacement));
+            fight.loadout[selected.slot] = replacement;
+            if (selected.slot === 1) fight.offHandAction = null;
+        }
         if (id === "twinStrike") fight.twinStrikeAttempt = fight.round;
         if (id === "midnightPurge") {
             fight.hero.spirit = 0;
@@ -3126,6 +3182,7 @@
             ["fangedAbyss", "Fanged Abyss", defence],
             ["dissonantSlice", "Dissonant Slice", true],
             ["charm", "Charm", defence],
+            ["purgingCharm", "Purging Charm", defence],
             ["rhythmicStrike", "Rhythmic Strike", defence]
         ]) {
             if (allowed && rerollBank(fight, id)) choices.push({ id, name: name + " · reroll one die",
@@ -3145,7 +3202,7 @@
 
     function replaceReviewedDie(fight, id, index, skull, random = Math.random) {
         const choice = reviewDiceOptions(fight).find(option => option.id === id && option.skull === skull);
-        if (fight.phase !== "reviewRoll" || !choice?.indices.includes(index)) throw Error("Choose a valid die.");
+        if (fight.pending.length || fight.phase !== "reviewRoll" || !choice?.indices.includes(index)) throw Error("Choose a valid die.");
         if (id.startsWith("supply:")) {
             useSupply(fight, "inventory", +id.slice(7), random, { review: true, die: index });
             return;
@@ -3604,7 +3661,8 @@
                 const checkBonus = bonus < 0 ? 0 : fight.checkBonuses.splice(bonus, 1)[0].amount;
                 const leap = evading && fight.shadowLeapRound === fight.round;
                 if (leap) delete fight.shadowLeapRound;
-                const reactionBonus = checkBonus + (leap ? 2 : 0) + (fight.response === "parry" && fight.twinStrikeAttempt === fight.round ? 2 : 0) + (fight.futureDefenceBonus ?? 0);
+                const reactionBonus = checkBonus + (leap ? 2 : 0) + Number(fight.tidalPoolRound === fight.round) +
+                    (fight.response === "parry" && fight.twinStrikeAttempt === fight.round ? 2 : 0) + (fight.futureDefenceBonus ?? 0);
                 delete fight.futureDefenceBonus;
                 fight.lastRoll.modifier += reactionBonus;
                 fight.lastRoll.total += reactionBonus;

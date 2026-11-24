@@ -827,7 +827,7 @@
                 form([...[enemyHealth, warSuit, stingroot].filter(Boolean).map(input => input.element), main.element, off.element, offAction.element], "Start combat", () => {
                     if (enemy.review && !confirm.get()) throw Error("Review the encounter’s special rules first.");
                     const opponent = enemyHealth ? { ...enemy, health: enemyHealth.get() } : enemy;
-                    const start = S.start(hero, opponent, loadout(), [], offAction.get(), catalog.talismans,
+                    const start = S.start({ ...hero, weapons: hero.weapons.map(weaponWithPrint) }, opponent, loadout(), [], offAction.get(), catalog.talismans,
                         { warSuit: warSuit?.get(), stingroot: stingroot?.get() });
                     close();
                     attackTableOpen = false;

@@ -56,3 +56,18 @@ test("A pending Resilient roll survives export, import, undo and redo", () => {
     expect(S.undo(resolved)).toMatchObject({ present: imported.present });
     expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
 });
+
+test("Quickdraw equipment and its Undo survive backup export and import", () => {
+    const { weapons, inventory, encounters } = globalThis.sunfallCatalog;
+    const first = weapons.find(item => item.name === "VIBORA NEGRA");
+    const second = weapons.find(item => item.name === "LEADER OF THE PACK");
+    const hero = { ...S.createHero(), weapons: [first, second], inventory: [inventory.find(item => item.name === "WITCHFINDER’S BRACE")] };
+    const enemy = encounters.find(item => item.book === 2 && item.entry === 376);
+    const original = S.start(hero, enemy, [first, null], []);
+    const fight = S.transition(S.timeline(original), "Quickdraw", state =>
+        S.useGearAbility(state, "quickdraw", Math.random, S.gearSelections(state, "quickdraw")[0].id));
+    const imported = backup.decode(backup.encode({ hero, fight })).fight;
+    expect(imported.present.loadout[0].name).toBe(second.name);
+    expect(imported.present.reservePistols).toEqual([]);
+    expect(S.undo(imported).present).toEqual(original);
+});

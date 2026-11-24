@@ -42,6 +42,7 @@
             ["stamina", "spirit", "might", "agility", "will"].every(key => nonnegative(fight.hero[key])) &&
             nonnegative(fight.enemy.defence) && list(fight.elements, string) &&
             list(fight.loadout, item => item === null || weapon(item)) &&
+            (fight.reservePistols == null || list(fight.reservePistols, item => weapon(item) && item.kind === "PISTOL")) &&
             (fight.ranged == null || weapon(fight.ranged)) && (fight.rangedChoice == null || weapon(fight.rangedChoice)) &&
             list(fight.abilities, named) && list(fight.pending, record) && record(fight.usages) &&
             (fight.supplies == null || (record(fight.supplies) && list(fight.supplies.inventory, gear) &&

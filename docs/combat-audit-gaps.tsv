@@ -1,13 +1,6 @@
 Family	Book	PDF page	Section	Source	Rule	Remaining work
 Armour trait	2	51	146	SERPENTSCALE JERKIN	RESILIENT	Manual or partial combat effect
 Armour trait	2	51	146	SERPENTSCALE JERKIN	CHARM	Manual or partial combat effect
-Armour trait	2	89	250	ASHEN PADDING	ASH CLOUD	Manual or partial combat effect
-Armour trait	2	89	250	ASHEN PADDING	REBOUND (WIND)	Manual or partial combat effect
-Armour trait	2	118	333	MIREHEART BARK	WATERY GRAVE (WATER)	Manual or partial combat effect
-Armour trait	2	138	388	ASHEN PADDING	ASH CLOUD	Manual or partial combat effect
-Armour trait	2	138	388	ASHEN PADDING	REBOUND (WIND)	Manual or partial combat effect
-Armour trait	3	18	48	CRIMSON CARAPACE	THRIVING GROWTH (WATER)	Manual or partial combat effect
-Armour trait	3	18	48	CRIMSON CARAPACE	WEEPING SAP (WATER)	Manual or partial combat effect
 Armour trait	3	149	418	SECOND SKIN	PURIFICATION	Manual or partial combat effect
 Armour trait	3	149	418	SECOND SKIN	TENACIOUS	Manual or partial combat effect
 Armour trait	3	158	443	RUSTED CORAZA	DEFLECTION	Manual or partial combat effect
@@ -16,14 +9,9 @@ Armour trait	3	170	475	BLOODFEATHER HARNESS	HOWLER’S DEFIANCE (FIRE)	Manual or
 Armour trait	3	170	475	BLOODFEATHER HARNESS	LAST STAND	Manual or partial combat effect
 Armour trait	4	183	442	CASTILIAN LION-GUARD	ASCENDANT GUARD	Manual or partial combat effect
 Talisman trait	1	46	111	SHADOW HEART	POUNCE	Manual or partial combat effect
-Talisman trait	1	74	199	XOCHI’S JUDGEMENT	STONING	Manual or partial combat effect
-Talisman trait	1	93	252	PALESTONE STRENGTH	FORTITUDE	Manual or partial combat effect
 Talisman trait	1	110	302	XIUH’S EYE	FLAME SHIELD (FIRE)	Manual or partial combat effect
 Talisman trait	1	150	422	AFTERLIFE CHARM	CHARM	Manual or partial combat effect
 Talisman trait	1	159	451	PATHFINDER’S WAY	CHARM	Manual or partial combat effect
-Talisman trait	2	115	324	SPIRAL OF BALANCE	EQUILIBRIUM	Manual or partial combat effect
-Talisman trait	2	117	329	SIGIL OF CORTÉS	CAPTAIN’S FAVOUR	Manual or partial combat effect
-Talisman trait	2	117	329	SIGIL OF CORTÉS	FATED HERO	Manual or partial combat effect
 Talisman trait	2	128	360	BLOODFIRE	CONFLAGRATION (2D6, FIRE)	Manual or partial combat effect
 Talisman trait	3	14	34	DARKWATER PENDANT	SHADOW LEAP	Manual or partial combat effect
 Talisman trait	3	72	197	ERRANT SEEKER	ELEMENTAL FLUX	Manual or partial combat effect
@@ -36,12 +24,9 @@ Talisman trait	3	192	522	DRUMMER’S BONE	RHYTHMIC STRIKE	Manual or partial comb
 Talisman trait	4	16	35	LUMINAR’S PENDANT	MIND WELL (WATER)	Manual or partial combat effect
 Talisman trait	4	27	67	SWALLOWED SUN	ECLIPSE (4D3+1)	Manual or partial combat effect
 Talisman trait	4	27	67	SWALLOWED SUN	FIRE AURA (FIRE)	Manual or partial combat effect
-Talisman trait	4	27	67	SWALLOWED SUN	PURGING CHARM	Manual or partial combat effect
 Talisman trait	4	75	184	CHITTERBONE CHARM	AGILE SNIPER	Manual or partial combat effect
 Talisman trait	4	85	209	JADE SPIDERS	RAVENOUS SWARM	Manual or partial combat effect
 Talisman trait	4	174	425	THE FIRST SPARK	ELDER’S FORESIGHT	Manual or partial combat effect
-Codex	1	173	489	BLAZING CODEX	FIRE WALL	Manual or partial item effect
-Codex	2	61	173	CHARRED PALMETO	FIRE WALL	Manual or partial item effect
 Codex	4	131	318	BRITTLE PAPERS	BOON OF WIND	Manual or partial item effect
 Inventory	1	46	108	JADE AND OPAL BEADS	WIND BULLETS (WIND)	Manual or partial item effect
 Inventory	1	49	118	JADE PETALS	(ADD 2 TO A WILL / CHALLENGE CHECK)	Manual or partial item effect
@@ -51,7 +36,6 @@ Inventory	1	81	219	EXPLORER’S JOURNAL	PICTOGRAPHY TALENT	Talent acquisition
 Inventory	2	8	15	BROTULA ROE	(GAIN THE INSIGHT TALENT / ONCE PER USE)	Manual or partial item effect
 Inventory	2	22	61	OBSIDIAN FIGURINE	(SUCCEED AT ANY / CHALLENGE CHECK)	Manual or partial item effect
 Inventory	2	26	71	JADE PETALS	(ADD 2 TO A WILL / CHALLENGE CHECK)	Manual or partial item effect
-Inventory	2	32	88	MATTILA’S EYE	IMPROVED CONCENTRATION	Manual or partial item effect
 Inventory	2	33	92	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
 Inventory	2	34	95	BLIGHTFLY EGGS	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
 Inventory	2	47	131	ORDER OF DEATH	EXECUTION	Manual or partial item effect
@@ -69,8 +53,6 @@ Inventory	3	26	72	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Man
 Inventory	3	33	90	AMBER VESSEL	PRESERVATION	Manual or partial item effect
 Inventory	3	95	265	INKING SET	TRANSCRIBE	Manual or partial item effect
 Inventory	3	106	299	LAST BULLET	ONE SHOT	Manual or partial item effect
-Inventory	3	122	342	POWDER ROLL	FLASH IN THE PAN	Manual or partial item effect
-Inventory	3	122	342	SPARKING FLINT	TRIGGER HAPPY	Combat, narrative, or acquisition timing to verify
 Inventory	3	124	349	LAST BULLET	ONE SHOT	Manual or partial item effect
 Inventory	3	135	380	THUNDER SCALES	CHAIN LIGHTNING	Manual or partial item effect
 Inventory	3	161	450	VOLATILE MIX	FICKLE FATES	Manual or partial item effect
@@ -79,21 +61,14 @@ Inventory	3	169	472	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Ma
 Inventory	4	20	48	SORCERER’S TEAR	CURSED EYE	Combat frost automated; inventory permanence is recorded manually
 Inventory	4	48	120	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
 Inventory	4	73	180	EVERBRIGHT GEMS	FOOL’S GLAMOUR	Barter
-Inventory	4	82	203	MOON-TOUCHED RELIC	TIDAL POOL (2D6+3, WATER)	Manual or partial item effect
 Inventory	4	133	322	WEBBED SPORES	POX FUNGUS	Manual or partial item effect
 Inventory	4	149	363	DROWNED SALTS	STINGING STUPOR	Combat, narrative, or acquisition timing to verify
 Inventory	4	149	363	SHAMAN’S NOSE-RING	STORM CALLER	Combat, narrative, or acquisition timing to verify
 Inventory	4	150	365	SINGING WHETSTONE	(GIVE A WEAPON +1 DAMAGE / FOR ONE COMBAT)	Manual or partial item effect
-Inventory	4	150	365	WITCHFINDER’S BRACE	QUICKDRAW	Combat, narrative, or acquisition timing to verify
-Augment	2	50	141	SORROW CHORD	TENACIOUS	Manual or partial combat effect
-Augment	2	176	487	VULTURE FEATHERS	SCAVENGE	Manual or partial combat effect
 Augment	2	181	501	PHOENIX FEATHER	FIRE AURA	Manual or partial combat effect
-Augment	3	163	458	UNDERTIDE SHARD	PURGING CHARM	Manual or partial combat effect
 Augment	3	174	486	GIBBOUS HEART	BLOOD MARK	Manual or partial combat effect
 Augment	3	178	492	VAMPIRIC HIDE	PERFECT BEAT	Manual or partial combat effect
-Augment	4	37	93	SIEGEBREAKER	OBSIDIAN RAM	Manual or partial combat effect
 Augment	4	125	301	UMBRAL SPINE	RIME GUARD	Manual or partial combat effect
-Augment	4	167	410	PLUMED MANTLE	SENTINEL’S FLIGHT	Manual or partial combat effect
 Hero-sheet passive	3	89	248	Hero sheet	Artificer Arm	Manual or partial combat effect
 Hero-sheet passive	2	73	206	Hero sheet	Awakened Vigour	Manual or partial combat effect
 Hero-sheet passive	4	139	335	Hero sheet	Beyond the Grave	Manual or partial combat effect
@@ -198,7 +173,6 @@ Indexed rule text	3	201	530	-	Last Stand	Compare this printed variant with the m
 Indexed rule text	3	201	530	-	Mind Drench	Compare this printed variant with the matching runtime rule
 Indexed rule text	3	201	530	-	Nature’s Sting	Compare this printed variant with the matching runtime rule
 Indexed rule text	3	201	530	-	Perfect Beat	Compare this printed variant with the matching runtime rule
-Indexed rule text	3	201	530	-	Purging Charm	Compare this printed variant with the matching runtime rule
 Indexed rule text	3	202	530	-	Resonance	Compare this printed variant with the matching runtime rule
 Indexed rule text	3	202	530	-	Tenacious	Compare this printed variant with the matching runtime rule
 Indexed rule text	4	193	460	4 stamina	Arterial Snare	Compare this printed variant with the matching runtime rule
@@ -213,8 +187,5 @@ Indexed rule text	4	195	460	2 spirit, cs	Storm Claw	Compare this printed variant
 Indexed rule text	4	195	460	2 spirit, ms	Wind Rush	Compare this printed variant with the matching runtime rule
 Indexed rule text	4	196	460	-	Dual Wield	Compare this printed variant with the matching runtime rule
 Indexed rule text	4	197	460	-	Grafted Flesh	Compare this printed variant with the matching runtime rule
-Indexed rule text	4	197	460	-	Obsidian Ram	Compare this printed variant with the matching runtime rule
-Indexed rule text	4	197	460	-	Purging Charm	Compare this printed variant with the matching runtime rule
 Indexed rule text	4	197	460	-	Rime Guard	Compare this printed variant with the matching runtime rule
-Indexed rule text	4	198	460	-	Sentinel’s Flight	Compare this printed variant with the matching runtime rule
 Indexed rule text	4	198	460	-	Shadow Luck	Compare this printed variant with the matching runtime rule
