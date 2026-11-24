@@ -85,7 +85,9 @@
 
     function validHistory(history, validState) {
         const entry = value => record(value) && string(value.label) && validState(value.state);
-        return record(history) && validState(history.present) && list(history.past, entry) && list(history.future, entry);
+        return record(history) && validState(history.present) && list(history.past, entry) && list(history.future, entry) &&
+            (history.startingFight == null || (validState === combatState && combatState(history.startingFight) &&
+                history.startingFight.round === 1 && history.startingFight.phase === "roundStart"));
     }
 
     function challengeState(challenge) {

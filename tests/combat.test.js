@@ -432,6 +432,10 @@ test("clearing an active fight is undoable across a saved timeline", () => {
     const afterGearEdit = S.restoreClearedCombat(cleared, hero);
     expect(afterGearEdit.present.supplies.inventory).toEqual(hero.inventory);
     expect(afterGearEdit.present.hero.health).toBe(15);
+    const beforeHit = S.undo(afterGearEdit);
+    expect(beforeHit.present.hero.health).toBe(20);
+    expect(beforeHit.present.supplies.inventory).toEqual(hero.inventory);
+    expect(S.redo(beforeHit).present).toEqual(afterGearEdit.present);
 });
 
 test("restart resets combat progress and keeps spent supplies and attachment", () => {

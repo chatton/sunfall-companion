@@ -139,29 +139,58 @@ test("A pending item-assisted challenge is protected from clearing and legacy cl
     const state = S.start(hero, opponent, [null, null], []);
     state.phase = "defend";
     state.attackIndex = state.enemy.actions.findIndex(action => action.name.startsWith("Crushing Tentacles"));
-    S.defend(state, "take");
-    const reviewed = S.transition(S.timeline(state), "Roll Might challenge", current => S.advance(current, () => 0));
+    const hit = S.transition(S.timeline(state), "Take hit", current => S.defend(current, "take"));
+    const reviewed = S.transition(hit, "Roll Might challenge", current => S.advance(current, () => 0));
     const chosen = S.transition(reviewed, "Choose Figurine", current => S.helpHeroEffectChallenge(current, "item:0"));
     expect(() => S.clearCombat(chosen)).toThrow("Accept or undo");
     const legacy = backup.decode(backup.encode({ hero, fight: { past: [...chosen.past,
         { state: chosen.present, label: "Clear combat" }], present: null, future: [] } })).fight;
     expect(S.restoreClearedCombat(legacy, hero).present).toEqual(chosen.present);
     const changedHero = { ...hero, inventory: [] };
-    const restored = S.restoreClearedCombat(legacy, changedHero).present;
-    expect(restored.heroRollReview).toBeUndefined();
-    expect(restored.supplies.inventory).toEqual([]);
-    expect(S.advance(restored, () => 0)).toMatchObject({ packets: [3], after: 17 });
+    const restored = S.restoreClearedCombat(legacy, changedHero);
+    expect(restored.present.heroRollReview).toBeUndefined();
+    expect(restored.present.supplies.inventory).toEqual([]);
+    expect(restored.past.map(entry => entry.label)).toEqual(["Take hit"]);
+    const undone = S.undo(restored);
+    expect(undone.present.phase).toBe("defend");
+    expect(undone.present.heroRollReview).toBeUndefined();
+    expect(undone.present.supplies.inventory).toEqual([]);
+    expect(S.redo(undone).present).toEqual(restored.present);
+    expect(S.advance(restored.present, () => 0)).toMatchObject({ packets: [3], after: 17 });
 });
 
 test("Undo clear combat synchronizes an Echo use reverted while combat was cleared", () => {
     const enemy = globalThis.sunfallCatalog.encounters.find(item => item.book === 4 && item.entry === 431);
     const hero = { ...S.createHero(), passives: ["Echo of Knowing"], echoKnowingUsed: true };
     const active = S.timeline(S.start(hero, enemy, [null, null], []));
-    const restored = S.restoreClearedCombat(S.clearCombat(active), { ...hero, echoKnowingUsed: false }).present;
-    expect(restored.echoKnowingUsed).toBeUndefined();
+    const restoredHistory = S.restoreClearedCombat(S.clearCombat(active), { ...hero, echoKnowingUsed: false });
+    expect(S.undo(restoredHistory).present.echoKnowingUsed).toBeUndefined();
+    const restored = restoredHistory.present;
     restored.attackIndex = restored.enemy.actions.findIndex(action => action.name.startsWith("Crushing Tentacles"));
     restored.phase = "defend";
     S.defend(restored, "take");
     S.advance(restored, () => 0);
     expect(restored.heroRollReview.challenge.options.map(option => option.id)).toEqual(["echo"]);
+});
+
+test("Restoring combat after an outside gear change preserves restart but prevents undoing the earlier charge", () => {
+    const { encounters, inventory } = globalThis.sunfallCatalog;
+    const mushrooms = inventory.find(item => item.name === "DRIED MUSHROOMS");
+    const hero = { ...S.createHero(), inventory: [mushrooms] };
+    const opponent = encounters.find(item => item.book === 2 && item.entry === 376);
+    let fight = S.timeline(S.start(hero, opponent, [null, null], []));
+    for (const label of ["Start round", "Determine attack"]) fight = S.transition(fight, label, S.advance);
+    fight = S.transition(fight, "Use mushrooms", state => S.useSupply(state, "inventory", 0));
+    expect(fight.present.supplies.inventory[0].uses).toBe(mushrooms.uses - 1);
+    fight = S.transition(fight, "Take hit", state => S.defend(state, "take"));
+    const changedHero = { ...hero, inventory: [] };
+    const restored = S.restoreClearedCombat(S.clearCombat(fight), changedHero);
+    expect(restored.past.map(entry => entry.label)).toEqual(["Take hit"]);
+    const decoded = backup.decode(backup.encode({ hero: changedHero, fight: restored })).fight;
+    const undone = S.undo(decoded);
+    expect(undone.present.phase).toBe("defend");
+    expect(S.undo(undone)).toEqual(undone);
+    expect(undone.present.supplies.inventory).toEqual([]);
+    const restarted = S.restartCombat(undone, changedHero);
+    expect(restarted.present).toMatchObject({ round: 1, phase: "roundStart", supplies: { inventory: [] } });
 });

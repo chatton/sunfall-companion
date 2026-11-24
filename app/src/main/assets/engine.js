@@ -59,6 +59,7 @@
         const state = copy(history.present ?? {});
         const result = update(state);
         return {
+            ...history,
             past: [...history.past, { state: history.present, label, ...(result?.kind === "damage" ? { result } : {}) }],
             present: state, future: []
         };
@@ -68,6 +69,7 @@
         if (!history.past.length) return history;
         const entry = history.past.at(-1);
         return {
+            ...history,
             past: history.past.slice(0, -1), present: entry.state,
             future: [...history.future, { ...entry, state: history.present }]
         };
@@ -77,6 +79,7 @@
         if (!history.future.length) return history;
         const entry = history.future.at(-1);
         return {
+            ...history,
             past: [...history.past, { ...entry, state: history.present }],
             present: entry.state, future: history.future.slice(0, -1)
         };
@@ -137,7 +140,7 @@
 
     function clearCombat(history) {
         if (history.present?.heroRollReview) throw Error("Accept or undo the current roll before clearing combat.");
-        return { past: [...history.past, { state: history.present, label: "Clear combat" }], present: null, future: [] };
+        return { ...history, past: [...history.past, { state: history.present, label: "Clear combat" }], present: null, future: [] };
     }
 
     function syncCombatSupplies(fight, hero) {
@@ -150,22 +153,44 @@
 
     function restoreClearedCombat(history, hero) {
         const restored = undo(history);
-        const current = transition(restored, "Update carried supplies or attachment", state => {
+        const refresh = state => {
             syncCombatSupplies(state, hero);
             for (const key of ["echoStillnessUsed", "echoKnowingUsed"]) {
                 if (state[key] && !hero[key]) delete state[key];
             }
-        });
-        if (JSON.stringify(restored.present) === JSON.stringify(current.present)) return restored;
-        if (current.present.heroRollReview) {
-            delete current.present.heroRollReview;
-            return { ...restored, present: current.present, future: [] };
+        };
+        const inputs = state => JSON.stringify([state.supplies, state.attachment,
+            Boolean(state.echoStillnessUsed), Boolean(state.echoKnowingUsed)]);
+        const oldInputs = inputs(restored.present);
+        const present = copy(restored.present);
+        refresh(present);
+        if (oldInputs === inputs(present)) return restored;
+        delete present.heroRollReview;
+        const past = [];
+        for (let index = restored.past.length - 1; index >= 0; index--) {
+            const entry = restored.past[index];
+            if (!entry.state) {
+                past.push(entry);
+                break;
+            }
+            if (inputs(entry.state) !== oldInputs) break;
+            if (entry.state.heroRollReview) continue;
+            const state = copy(entry.state);
+            refresh(state);
+            if (!past.length && JSON.stringify(state) === JSON.stringify(present)) continue;
+            past.push({ ...entry, state });
         }
-        return current;
+        const initial = combatStartState(restored);
+        const startingFight = initial?.phase === "roundStart" && initial.round === 1 ? initial : undefined;
+        return { past: past.reverse(), present, future: [], ...(startingFight ? { startingFight } : {}) };
+    }
+
+    function combatStartState(history) {
+        return history.startingFight ?? history.past.find(entry => entry.state)?.state ?? history.present;
     }
 
     function restartCombat(history, hero, retry = false) {
-        const initial = history.past.find(entry => entry.state)?.state ?? history.present;
+        const initial = combatStartState(history);
         if (initial.phase !== "roundStart" || initial.round !== 1) throw Error("The original encounter is unavailable.");
         return transition(history, retry ? "Retry encounter" : "Restart combat", state => {
             for (const key of Object.keys(state)) delete state[key];

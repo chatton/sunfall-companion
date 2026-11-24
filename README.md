@@ -29,6 +29,8 @@ Run `bun test` after generating the catalog. Book 1 entry 74 is a starting point
 
 The prototype includes the hero sheet, four-book weapon and encounter lookup, dice and challenge rolls, and the core combat flow. During a fight, Undo and Redo restore saved state at each step, including recorded dice, passive effects, limited uses, and manual edits. The combat log shows the most recent steps.
 
+Accept or undo a pending roll before clearing combat. If you edit gear or spend an adventure ability after clearing a fight, Undo Clear restores the fight with those changes. You can undo combat steps back to the last point where the gear and ability records agree. Restart remains available.
+
 The app uses the extracted catalogs to automate combat. The encounter entry supplies the surrounding story instructions and choices. Manual ability and state controls are available to record rulings.
 
 ## Combat audit
