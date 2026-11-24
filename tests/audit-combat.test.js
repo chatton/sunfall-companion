@@ -70,6 +70,24 @@ for (const name of ["GRAVE DECEIT", "DROWNER’S REMORSE"]) {
     });
 }
 
+test("Last Breath also saves the first zero-health cost from Dried Mushrooms", () => {
+    const talisman = find("talismans", "GRAVE DECEIT");
+    const mushrooms = find("inventory", "DRIED MUSHROOMS");
+    const armourItem = find("armour", "BEAST FUR");
+    const fight = start(1, 412, "RIME SPEAR", hero({ health: 1, armourItem, armour: armourItem.armour,
+        talismans: [talisman], inventory: [mushrooms] }));
+    until(fight, "defend");
+    S.defend(fight, "take");
+    S.advance(fight);
+    expect(fight.hero.health).toBe(2);
+    const saved = S.transition(S.timeline(fight), "Dried Mushrooms", state => S.useSupply(state, "inventory", 0, dice([])));
+    expect([saved.present.hero.health, saved.present.hero.stamina, saved.present.usages.lastBreath.count]).toEqual([1, 43, 1]);
+    expect(saved.present.supplies.inventory[0]?.uses ?? 0).toBe(mushrooms.uses - 1);
+    expect(S.combatEnded(saved.present)).toBe(false);
+    expect(S.undo(saved).present).toEqual(fight);
+    expect(S.redo(S.undo(saved)).present).toEqual(saved.present);
+});
+
 test("Beast Fur fails an exact evade but leaves an exact parry alone", () => {
     const armourItem = find("armour", "BEAST FUR");
     const fight = start(1, 412, "RIME SPEAR", hero({ armourItem, armour: armourItem.armour, agility: 2 }));
@@ -284,6 +302,23 @@ test("Mind Drench from Bitter Legacy uses the broken roll once, without double c
         until(fight, "defend", dice([1, 2, 3, 4, 5, 6]));
         expect([fight.hero.health, fight.enemy.health, fight.enemy.counters.drenched]).toEqual([37, health, drenched]);
     }
+});
+
+test("Flesh Cloud blocks Mind Drench damage and counters before a qualifying ranged attack", () => {
+    const bow = S.applyAugment(weapon("TANGLEBOW"), "weapon", find("augments", "BITTER LEGACY"));
+    const fight = start(4, 369, bow, hero({ spirit: 0 }));
+    until(fight, "defend", dice([3, 4, 6, 3, 4]));
+    expect([fight.enemy.health, fight.enemy.counters.drenched, fight.ammo]).toEqual([22, 0, 3]);
+});
+
+test("Flesh Cloud blocks Hunter’s Mark and Blood Tide before the ranged attack", () => {
+    const fighter = hero({ talismans: [find("talismans", "ERRANT SEEKER")], passives: ["Blood Tide"] });
+    const fight = start(4, 369, "TANGLEBOW", fighter);
+    S.invoke(fight, find("invocations", "INVOCATION OF THE BLOOD TIDE"), dice([]));
+    until(fight, "defend", dice([]));
+    expect(fight.enemy.health).toBe(22);
+    expect(Object.values(fight.enemy.counters)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(fight.pending).toEqual([]);
 });
 
 test("Lunation offers both printed rewards after damage and restores the choice on undo", () => {
@@ -1862,6 +1897,22 @@ test("Shattered Soul rolls separately for each invoked element", () => {
     expect(fight.hero.health).toBe(39);
 });
 
+test("Shadow Luck becomes available as soon as an invocation adds Dark before Shattered Soul", () => {
+    const favour = S.applyAugment(find("talismans", "PALESTONE STRENGTH"), "talisman", find("augments", "CHAMPION’S FAVOUR"));
+    const fight = start(2, 376, "RIME SPEAR", hero({ talismans: [favour], passives: ["Shattered Soul"] }));
+    const invocation = find("invocations", "INVOCATION OF THE GRAVE");
+    const rolled = S.transition(S.timeline(fight), invocation.name, state => S.invoke(state, invocation, dice([1, 4])));
+    expect(rolled.present.elements).toEqual([]);
+    expect(rolled.present.heroRollReview).toMatchObject({ label: "Shattered Soul", options: [{ id: "shadowLuck", indices: [0] }] });
+    const corrected = S.transition(rolled, "Shadow Luck", state => S.changeHeroEffectDie(state, "shadowLuck", 0));
+    const resolved = S.transition(corrected, "Accept roll", state => S.acceptHeroEffectRoll(state, dice([])));
+    expect(resolved.present.elements).toEqual(["wind", "dark"]);
+    expect(resolved.present.hero.health).toBe(fight.hero.health);
+    expect(resolved.present.usages.shadowLuck.count).toBe(1);
+    expect(S.undo(resolved).present).toEqual(corrected.present);
+    expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
+});
+
 function useGear(fight, id, selection, random = high) {
     const history = S.transition(S.timeline(fight), id, state => S.useGearAbility(state, id, random, selection));
     expect(S.undo(history).present).toEqual(fight);
@@ -2448,6 +2499,34 @@ test("Plumed Mantle restores both resources on a successful free evade", () => {
     expect(fight.freeEvade).toBe(true);
     expect(fight.hit).toBe(false);
     expect([fight.hero.stamina, fight.hero.spirit]).toEqual([41, 41]);
+});
+
+test("Obsidian Ram and Shield Bash use the accepted reroll after Shadow Luck", () => {
+    for (const id of ["obsidianRam", "shieldBash"]) {
+        const base = weapon("SCALED SHIELD");
+        const shield = id === "obsidianRam" ? S.applyAugment(base, "weapon", find("augments", "SIEGEBREAKER")) : base;
+        const fight = start(2, 376, "BONE SPLINTER", hero({ might: 2, agility: 2, passives: ["Shadow Luck"] }), ["dark"], shield);
+        until(fight, "defend");
+        S.defend(fight, "parry");
+        S.advance(fight, dice([1, 1]));
+        const rerolled = S.transition(S.timeline(fight), id, state => S.rerollDice(state, [0, 1], dice([1, 2]), id));
+        expect(rerolled.present.lastRoll.total).toBeLessThan(rerolled.present.rollReview.difficulty);
+        expect(rerolled.present.attackModifier).toBe(0);
+        expect(rerolled.present.enemy.health).toBe(fight.enemy.health);
+        const corrected = S.transition(rerolled, "Shadow Luck", state =>
+            S.replaceReviewedDie(state, "shadowLuck", 0, undefined, dice([])));
+        const accepted = S.transition(corrected, "Accept parry", state => S.advance(state, dice(id === "obsidianRam" ? [3, 3] : [])));
+        expect(accepted.present.hit).toBe(false);
+        expect(accepted.present.attackModifier).toBe(1);
+        expect(accepted.present.enemy.health).toBe(fight.enemy.health - (id === "obsidianRam" ? 4 : 0));
+        expect(accepted.present.usages[id].count).toBe(1);
+        expect(S.undo(accepted).present).toEqual(corrected.present);
+        expect(S.redo(S.undo(accepted)).present).toEqual(accepted.present);
+        S.advance(rerolled.present, dice([]));
+        expect(rerolled.present.hit).toBe(true);
+        expect(rerolled.present.attackModifier).toBe(0);
+        expect(rerolled.present.enemy.health).toBe(fight.enemy.health);
+    }
 });
 
 test("Quickdraw swaps to a carried pistol during combat and Undo restores the original loadout", () => {

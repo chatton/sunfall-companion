@@ -38,14 +38,24 @@
     }
 
     function heroRollReview(value) {
-        const replacement = item => record(item) && ["beyondTheGrave", "shadowLuck"].includes(item.id) && nonnegative(item.die);
+        const index = value => Number.isInteger(value) && value >= 0;
+        const itemId = value => string(value) && /^item:\d+$/.test(value);
+        const replacement = item => record(item) &&
+            ((["beyondTheGrave", "shadowLuck"].includes(item.id) && index(item.die)) ||
+                (item.id === "diviner" && [0, 1].includes(item.die) && Number.isInteger(item.face) && item.face >= 1 && item.face <= 6) ||
+                item.id === "echo" || itemId(item.id));
+        const challenge = value => record(value) && ["might", "agility", "will"].includes(value.attribute) &&
+            index(value.target) && value.target > 0 && list(value.options, option => record(option) &&
+                string(option.label) && (["echo", "diviner"].includes(option.id) || itemId(option.id)));
         return record(value) && Sunfall.isHeroRollOperation(value.operation) && Array.isArray(value.args) &&
             list(value.draws, draw => Number.isFinite(draw) && draw >= 0 && draw < 1) &&
             record(value.choices) && Object.values(value.choices).every(items => list(items, replacement)) &&
-            nonnegative(value.index) && string(value.label) && record(value.result) &&
+            index(value.index) && string(value.label) && record(value.result) &&
             list(value.result.dice, Number.isInteger) && Number.isInteger(value.result.total) &&
             Number.isInteger(value.result.modifier) && list(value.replacements, replacement) &&
-            list(value.options, option => named(option) && string(option.id) && nonnegative(option.remaining) && list(option.indices, nonnegative));
+            list(value.options, option => named(option) && ["beyondTheGrave", "shadowLuck"].includes(option.id) &&
+                index(option.remaining) && list(option.indices, die => index(die) && die < value.result.dice.length)) &&
+            (value.challenge == null || challenge(value.challenge));
     }
 
     function combatState(fight) {
@@ -60,6 +70,7 @@
             (fight.reservePistols == null || list(fight.reservePistols, item => weapon(item) && item.kind === "PISTOL")) &&
             (fight.flourishWeapons == null || list(fight.flourishWeapons, weapon)) &&
             (fight.echoStillnessUsed == null || typeof fight.echoStillnessUsed === "boolean") &&
+            (fight.echoKnowingUsed == null || typeof fight.echoKnowingUsed === "boolean") &&
             (fight.heroRollReview == null || heroRollReview(fight.heroRollReview)) &&
             (fight.ranged == null || weapon(fight.ranged)) && (fight.rangedChoice == null || weapon(fight.rangedChoice)) &&
             list(fight.abilities, named) && list(fight.pending, record) && record(fight.usages) &&

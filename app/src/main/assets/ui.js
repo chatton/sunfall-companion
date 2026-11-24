@@ -54,6 +54,15 @@
             data.hero = S.copy(data.hero);
             change(data.hero, data);
             const keys = ["inventory", "codices", "stash", "talismans"];
+            if (data.fight?.present?.heroRollReview && [...keys, "attachment", "echoKnowingUsed", "echoStillnessUsed"].some(key =>
+                JSON.stringify(previous[key]) !== JSON.stringify(data.hero[key]))) {
+                throw Error("Resolve the current combat die roll first.");
+            }
+            if (data.fight?.present && Boolean(previous.echoKnowingUsed) !== Boolean(data.hero.echoKnowingUsed)) {
+                data.fight = S.transition(data.fight, "Update Echo of Knowing", state => {
+                    state.echoKnowingUsed = Boolean(data.hero.echoKnowingUsed);
+                });
+            }
             if (data.fight?.present?.supplies && keys.some(key =>
                 JSON.stringify(previous[key] ?? []) !== JSON.stringify(data.hero[key] ?? []))) {
                 if (keys.some(key => !data.fight.present.supplies[key])) {
@@ -82,8 +91,10 @@
         if (attachment != null && data.fight?.present?.attachment !== attachment) {
             data.hero = { ...data.hero, attachment };
         }
-        if (fight.present && Boolean(data.fight?.present?.echoStillnessUsed) !== Boolean(fight.present.echoStillnessUsed)) {
-            data.hero = { ...data.hero, echoStillnessUsed: Boolean(fight.present.echoStillnessUsed) };
+        for (const key of ["echoStillnessUsed", "echoKnowingUsed"]) {
+            if (fight.present && Boolean(data.fight?.present?.[key]) !== Boolean(fight.present[key])) {
+                data.hero = { ...data.hero, [key]: Boolean(fight.present[key]) };
+            }
         }
         if (after) {
             for (const key of ["inventory", "codices", "stash", "talismans"]) {
@@ -1248,8 +1259,20 @@
         if (fight.phase === "finished") return [node("p", fight.outcome + " · Your starting conditions have been restored.")];
         if (fight.heroRollReview) {
             const review = fight.heroRollReview;
-            return [node("p", review.label + " · " + formatRoll(review.result)),
+            return [node("p", review.label + " · " + (review.result.automatic ? review.result.automatic + " · Automatic success" :
+                formatRoll(review.result)) + (review.challenge ? " · Target " + review.challenge.target : "")),
                 action("Accept roll", () => step("Accept " + review.label, S.acceptHeroEffectRoll, S.advanceActionRolls), { primary: true }),
+                ...(review.challenge?.options ?? []).map(option => action(option.label, () => {
+                    const apply = indices => step(option.label, state => S.helpHeroEffectChallenge(state, option.id, indices));
+                    if (!option.reroll) return apply();
+                    modal(option.label, close => {
+                        const fields = review.result.dice.map((die, index) => check("Reroll die " + (index + 1) + " (" + die + ")"));
+                        return [form(fields.map(field => field.element), "Reroll selected dice", () => {
+                            apply(fields.flatMap((field, index) => field.get() ? [index] : []));
+                            close();
+                        })];
+                    });
+                })),
                 ...review.options.filter(option => option.remaining && option.indices.length).map(option =>
                     action(option.name, () => modal(option.name, close => option.indices.map(index =>
                         action("Change die " + (index + 1) + " (" + review.result.dice[index] + ") to 6", () => {

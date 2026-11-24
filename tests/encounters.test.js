@@ -576,6 +576,101 @@ test("Whispering Chorus and Crushing Tentacles end the round after their challen
     expect(tentacles.hero.health).toBe(20);
 });
 
+test("Break the Cycle accepts Diviner’s chosen Will rerolls and Echo of Knowing, with gear barred", () => {
+    const character = { ...S.createHero(), will: 4, passives: ["Glyph: Diviner", "Echo of Knowing"],
+        inventory: [inventory.find(item => item.name === "JADE PETALS")] };
+    const opponent = enemy(4, 281);
+    const fight = loaded(opponent, character);
+    fight.phase = "enemySelect";
+    fight.enemyPhase = 1;
+    fight.cursor = 3;
+    const values = [0, 0.5];
+    const rolled = S.transition(S.timeline(fight), "Break the Cycle", state => S.advance(state, () => values.shift()));
+    expect(rolled.present.heroRollReview).toMatchObject({ challenge: { target: 13, attribute: "will" }, result: { dice: [1, 4], total: 9 } });
+    expect(rolled.present.heroRollReview.challenge.options.map(option => option.id)).toEqual(["echo", "diviner"]);
+    const rerolled = S.transition(rolled, "Diviner", state => S.helpHeroEffectChallenge(state, "diviner", [0], d6));
+    expect(rerolled.present.heroRollReview.result.total).toBe(14);
+    expect(rerolled.present.heroRollReview.challenge.options.map(option => option.id)).toEqual(["echo"]);
+    const noDraw = () => { throw Error("Unexpected extra die"); };
+    const succeeds = S.transition(rerolled, "Accept", state => S.acceptHeroEffectRoll(state, noDraw));
+    expect([succeeds.present.enemyPhase, succeeds.present.hero.counters.curse]).toEqual([0, 0]);
+    expect(succeeds.present.echoKnowingUsed).toBeUndefined();
+    const automatic = S.transition(rolled, "Echo", state => S.helpHeroEffectChallenge(state, "echo"));
+    const echoed = S.transition(automatic, "Accept", state => S.acceptHeroEffectRoll(state, noDraw));
+    expect([echoed.present.enemyPhase, echoed.present.echoKnowingUsed]).toEqual([0, true]);
+    expect(S.undo(echoed).present).toEqual(automatic.present);
+    expect(S.redo(S.undo(echoed)).present).toEqual(echoed.present);
+    const failed = S.transition(rolled, "Accept failure", state => S.acceptHeroEffectRoll(state, noDraw));
+    expect([failed.present.enemyPhase, failed.present.hero.counters.curse]).toEqual([1, 2]);
+});
+
+test("Maddened Flurry offers the printed Agility challenge before adding damage", () => {
+    const character = { ...S.createHero(), agility: 2, passives: ["Shadow Luck"] };
+    const fight = S.start(character, enemy(2, 499), [null, null], ["dark"]);
+    S.advance(fight, d1);
+    S.advance(fight, () => 0.55);
+    expect(S.currentAttack(fight).name).toContain("Maddened Flurry");
+    S.defend(fight, "take");
+    const faces = [0, 0.2];
+    S.advance(fight, () => faces.shift());
+    expect(fight.heroRollReview.challenge).toMatchObject({ target: 9, attribute: "agility" });
+    S.changeHeroEffectDie(fight, "shadowLuck", 0);
+    expect(S.acceptHeroEffectRoll(fight, d1)).toMatchObject({ packets: [6], after: 14 });
+});
+
+test("Only Beyond the Grave can replace a die used to select an enemy attack", () => {
+    const character = { ...S.createHero(), passives: ["Beyond the Grave", "Shadow Luck"] };
+    const fight = S.start(character, enemy(2, 499), [null, null], ["dark"]);
+    S.advance(fight, d1);
+    const rolled = S.transition(S.timeline(fight), "Roll attack", state => S.advance(state, d1));
+    expect(rolled.present.attackIndex).toBeNull();
+    expect(rolled.present.heroRollReview).toMatchObject({ label: "Enemy attack selection", result: { dice: [1] },
+        options: [{ id: "beyondTheGrave", indices: [0] }] });
+    expect(rolled.present.heroRollReview.options).toHaveLength(1);
+    const changed = S.transition(rolled, "Beyond the Grave", state => S.changeHeroEffectDie(state, "beyondTheGrave", 0));
+    const resolved = S.transition(changed, "Accept attack", state => S.acceptHeroEffectRoll(state, () => { throw Error("Unexpected extra roll"); }));
+    expect(S.currentAttack(resolved.present).name).toBe("Pistol Shot");
+    expect(resolved.present.usages.beyondTheGrave.count).toBe(1);
+    expect(S.undo(resolved).present).toEqual(changed.present);
+    expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
+});
+
+test("A carried challenge item can prevent Crushing Tentacles’ damage and spends only one charge", () => {
+    const figurine = inventory.find(item => item.name === "OBSIDIAN FIGURINE");
+    const character = { ...S.createHero(), inventory: [figurine], passives: ["Glyph: Diviner"] };
+    const fight = onHit(4, 431, "Crushing Tentacles", character);
+    const rolled = S.transition(S.timeline(fight), "Might challenge", state => S.advance(state, d1));
+    expect(rolled.present.heroRollReview.challenge.options.map(option => option.id)).toEqual(["item:0"]);
+    const used = S.transition(rolled, "Use figurine", state => S.helpHeroEffectChallenge(state, "item:0"));
+    expect(used.present.supplies.inventory[0].uses).toBe(figurine.uses);
+    const resolved = S.transition(used, "Accept", state => S.acceptHeroEffectRoll(state, d1));
+    expect([resolved.present.hero.health, resolved.present.phase]).toEqual([20, "roundEnd"]);
+    expect(resolved.present.supplies.inventory[0].uses).toBe(figurine.uses - 1);
+    expect(resolved.present.supplyUsed.inventory).toBe(1);
+    expect(S.undo(resolved).present).toEqual(used.present);
+    expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
+});
+
+test("Soul Burn reviews the hero’s reflection check and resulting damage separately", () => {
+    const hero = { ...S.createHero(), special: ["Smoked Mirror"], passives: ["Shadow Luck"] };
+    const opponent = enemy(3, 127);
+    const fight = S.start(hero, opponent, [null, null], ["dark"]);
+    fight.attackIndex = 2;
+    fight.phase = "defend";
+    S.defend(fight, "take");
+    S.advance(fight, d1);
+    expect(fight.heroRollReview.label).toBe("Soul Burn reflection");
+    S.changeHeroEffectDie(fight, "shadowLuck", 0);
+    const damage = [0, 0.99];
+    S.acceptHeroEffectRoll(fight, () => damage.shift());
+    expect(fight.heroRollReview.label).toBe("Soul Burn reflected damage");
+    S.changeHeroEffectDie(fight, "shadowLuck", 0);
+    S.acceptHeroEffectRoll(fight, d1);
+    expect(fight.hero.health).toBe(20);
+    expect(fight.enemy.health).toBe(opponent.health - 9);
+    expect(fight.usages.shadowLuck.count).toBe(2);
+});
+
 test("Crushing Grip rolls eight dice and sums just the 1s and 2s", () => {
     const fight = onHit(3, 423, "Crushing Grip");
     const faces = [0, .2, .4, .6, .8, .9, .9, .9];

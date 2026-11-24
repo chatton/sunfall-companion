@@ -15,11 +15,24 @@
         return { total: dice.reduce((sum, die) => sum + die, modifier), dice, modifier };
     };
 
-    function rollHero(expression, random, label, bonus = 0) {
+    function rollHero(expression, random, label, bonus = 0, challenge) {
         const result = roll(expression, random);
         result.total += bonus;
         result.modifier += bonus;
-        return random.heroDice ? random.heroDice(result, label) : result;
+        return random.heroDice ? random.heroDice(result, label, challenge) : result;
+    }
+
+    function rollCombatChallenge(fight, attribute, target, random, label, bonus = 0) {
+        const result = rollHero("2d6", random, label, fight.hero[attribute] + bonus, { attribute, target });
+        fight.lastRoll = result;
+        return Boolean(result.automatic) || result.total >= target;
+    }
+
+    function rollEncounter(expression, random, label, bonus = 0) {
+        const result = roll(expression, random);
+        result.total += bonus;
+        result.modifier += bonus;
+        return result.dice.length && random.heroDice ? random.heroDice(result, label, null, false) : result;
     }
 
     function restoreFight(fight, state) {
@@ -130,6 +143,7 @@
         fight.supplies = { inventory: copy(hero.inventory), codices: copy(hero.codices), stash: copy(hero.stash ?? []),
             talismans: copy(hero.talismans) };
         if (hero.echoStillnessUsed) fight.echoStillnessUsed = true;
+        if (hero.echoKnowingUsed) fight.echoKnowingUsed = true;
     }
 
     function restoreClearedCombat(history, hero) {
@@ -145,6 +159,7 @@
             for (const key of Object.keys(state)) delete state[key];
             Object.assign(state, copy(initial));
             if (history.present.echoStillnessUsed) state.echoStillnessUsed = true;
+            if (history.present.echoKnowingUsed != null) state.echoKnowingUsed = history.present.echoKnowingUsed;
             state.retries = (history.present.retries ?? 0) + Number(retry);
             syncCombatSupplies(state, hero);
             state.supplyUsed = {};
@@ -653,18 +668,22 @@
         hero.passives = hero.passives.filter(value => passiveKey(value) !== key);
     }
 
-    function faceReplacements(fight, dice) {
+    function faceReplacements(fight, dice, allowShadowLuck = true) {
         const indices = dice.map((_, index) => index);
         const options = [];
         if (passive(fight, "Beyond the Grave") && !fight.usages.beyondTheGrave && indices.length) {
             options.push({ id: "beyondTheGrave", name: "Beyond the Grave", indices });
         }
         const ones = indices.filter(index => dice[index] === 1);
-        if (ones.length && fight.elements.includes("dark") && (fight.usages.shadowLuck?.count ?? 0) < 2 &&
-            (passive(fight, "Shadow Luck") || equippedTrait(fight, "SHADOW LUCK"))) {
+        if (allowShadowLuck && ones.length && fight.elements.includes("dark") && hasShadowLuck(fight)) {
             options.push({ id: "shadowLuck", name: "Shadow Luck", indices: ones });
         }
         return options;
+    }
+
+    function hasShadowLuck(fight) {
+        return (fight.usages.shadowLuck?.count ?? 0) < 2 &&
+            (passive(fight, "Shadow Luck") || equippedTrait(fight, "SHADOW LUCK"));
     }
 
     function useFaceReplacement(fight, id) {
@@ -898,7 +917,7 @@
             pool.dice.push(roll("1d" + sides, random).total);
             fight.extraDamageDie = true;
         } else if (id === "midnightKiss" || id === "poisonLash") {
-            if (id === "midnightKiss") fight.hero.health -= indices.length;
+            if (id === "midnightKiss") spendHeroHealth(fight, indices.length);
             for (const position of indices) {
                 pool.dice[position] = roll("1d" + sides, random).total;
                 delete pool.replacements?.[position];
@@ -1572,7 +1591,8 @@
             }
             if (effect.kind === "resource") {
                 const amount = rollHero(effect.amount, random, item.name).total;
-                fight.hero[effect.stat] = Math.max(0, fight.hero[effect.stat] + (effect.loss ? -amount : amount));
+                if (effect.stat === "health" && effect.loss) spendHeroHealth(fight, amount);
+                else fight.hero[effect.stat] = Math.max(0, fight.hero[effect.stat] + (effect.loss ? -amount : amount));
             }
             if (effect.kind === "counterChoice") {
                 queueCounterChoice(fight, item.name, "hero", effect.types, effect.remaining, effect.change);
@@ -1805,7 +1825,7 @@
             const loss = rollHero(invoked.length + "d6", random, "Shattered Soul").dice.filter(face => face <= 2).length;
             if (loss) damage(fight, "hero", loss, true);
         }
-        if (normalize(invocation.name) === "invocation of the blood tide" && passive(fight, "Blood Tide")) {
+        if (normalize(invocation.name) === "invocation of the blood tide" && passive(fight, "Blood Tide") && !isEncounter(fight, 4, 369)) {
             addCounters(fight, "enemy", "bleed", 1);
             addCounters(fight, "enemy", "curse", 1);
         }
@@ -1848,12 +1868,14 @@
         fight.lastWindRush = fight.round;
     }
 
-    function setRoll(fight, expression, bonus, random) {
-        const outcome = roll(expression, random);
-        outcome.modifier += bonus;
-        outcome.total += bonus;
-        fight.lastRoll = outcome;
-        return outcome;
+    function setRoll(fight, expression, bonus, random, encounterLabel) {
+        if (encounterLabel) fight.lastRoll = rollEncounter(expression, random, encounterLabel, bonus);
+        else {
+            fight.lastRoll = roll(expression, random);
+            fight.lastRoll.modifier += bonus;
+            fight.lastRoll.total += bonus;
+        }
+        return fight.lastRoll;
     }
 
     function available(fight, ability) {
@@ -2112,7 +2134,7 @@
             fight.hero.spirit = 0;
             fight.hero.conditions = {};
         }
-        fight.hero.health -= ability.health ?? 0;
+        if (ability.health) spendHeroHealth(fight, ability.health);
         fight.hero.stamina -= ability.stamina ?? 0;
         if (id === "shadowLeap") fight.shadowLeapRound = fight.round;
         if (id === "shellShock") (fight.checkBonuses ??= []).push({ round: fight.round + 1, mode: "parry", amount: 2 });
@@ -2373,7 +2395,8 @@
         };
         const target = ability.target === "fight" ? fight : (ability.target === "enemy" && ability.stat === "health" ?
             targetOf(fight, "enemy") : fight[ability.target]);
-        target[ability.stat] = Math.max(0, target[ability.stat] + ability.change);
+        if (ability.target === "hero" && ability.stat === "health" && ability.change < 0) spendHeroHealth(fight, -ability.change);
+        else target[ability.stat] = Math.max(0, target[ability.stat] + ability.change);
         if (ability.target === "enemy" && ability.stat === "health") syncEnemyHealth(fight);
     }
 
@@ -2502,16 +2525,26 @@
         return Math.max(0, fight.enemy.armour - (spell && fight.round >= spell.from && fight.round <= spell.through ? spell.amount : 0));
     }
 
+    function applyLastBreath(fight) {
+        if (fight.usages.lastBreath || !(passive(fight, "Last Breath") || equippedTrait(fight, "LAST BREATH"))) return false;
+        fight.usages.lastBreath = { count: 1, round: fight.round };
+        fight.hero.health = 1;
+        return true;
+    }
+
+    function spendHeroHealth(fight, amount) {
+        const before = fight.hero.health;
+        fight.hero.health = Math.max(0, before - amount);
+        if (before > 0 && !fight.hero.health && !fight.warSuit) applyLastBreath(fight);
+    }
+
     function commitHeroLoss(fight, loss) {
         const hero = fight.hero;
         const before = hero.health;
         hero.health = Math.max(0, before - loss);
         if (before > 0 && !hero.health) {
             if (fight.warSuit) fight.pending.push({ kind: "exitWarSuit" });
-            else if (!fight.usages.lastBreath && (passive(fight, "Last Breath") || equippedTrait(fight, "LAST BREATH"))) {
-                fight.usages.lastBreath = { count: 1, round: fight.round };
-                hero.health = 1;
-            } else if (!fight.usages.ascension && equippedTrait(fight, "ASCENSION")) {
+            else if (!applyLastBreath(fight) && !fight.usages.ascension && equippedTrait(fight, "ASCENSION")) {
                 fight.usages.ascension = { count: 1, round: fight.round };
                 hero.health = 4;
                 hero.stamina += 3;
@@ -2892,8 +2925,8 @@
         const attack = fight.attackIndex == null ? null : currentAttack(fight);
         if (!attack) return;
         if (isEncounter(fight, 4, 146)) {
-            if (attack.name === "Falling Debris" && roll("1d6", random).total <= 3) phaseChange(fight, 1);
-            if (attack.name.startsWith("Battering Ram") && roll("1d6", random).total >= 5) phaseChange(fight, 0);
+            if (attack.name === "Falling Debris" && rollEncounter("1d6", random, "Falling Debris · Phase change").total <= 3) phaseChange(fight, 1);
+            if (attack.name.startsWith("Battering Ram") && rollEncounter("1d6", random, "Battering Ram · Phase change").total >= 5) phaseChange(fight, 0);
         }
         if (isEncounter(fight, 4, 281) && attack.name.startsWith("Constellation Shift") && fight.hit) {
             phaseChange(fight, 1);
@@ -2949,10 +2982,10 @@
         const name = currentAttack(fight).name.split(" (")[0];
         const key = fight.enemy.book + ":" + fight.enemy.entry + " " + name;
         const conditioned = fight.hero.conditions;
-        const diced = expression => roll(expression, random).total;
+        const diced = expression => rollEncounter(expression, random, name + " · Extra damage").total;
         if (key === "3:127 Soul Burn" && fight.special?.some(item => ["smoked mirror", "magnifying lens"].includes(normalize(item))) &&
-            diced("1d6") >= 3) {
-            damage(fight, "enemy", diced("2d3"), true);
+            rollHero("1d6", random, "Soul Burn reflection").total >= 3) {
+            damage(fight, "enemy", rollHero("2d3", random, "Soul Burn reflected damage").total, true);
             amounts = 0;
         }
         if (!Array.isArray(amounts)) {
@@ -2966,10 +2999,10 @@
             if (key === "3:143 Poison Bite" && conditioned.venom) amounts += diced("2d3");
             if (key === "4:115 Dragging Currents" && conditioned.curse) amounts += diced("1d3");
             if (key === "4:277 Molten Venom" && conditioned.drenched) amounts += diced("2d3");
-            if (key === "2:499 Maddened Flurry" && diced("2d6") + fight.hero.agility < 9) amounts += 3;
+            if (key === "2:499 Maddened Flurry" && !rollCombatChallenge(fight, "agility", 9, random, "Maddened Flurry · Agility challenge")) amounts += 3;
         }
         if (isEncounter(fight, 3, 498) && name.startsWith("Patchwork Renewal") && fight.enemy.skins) {
-            amounts += roll(fight.enemy.skins + "d3", random).total;
+            amounts += diced(fight.enemy.skins + "d3");
             healEnemy(fight, fight.enemy.skins);
         }
         if (isEncounter(fight, 2, 222) && name.startsWith("Slick Reversal") && Math.min(fight.hero.stamina, fight.hero.spirit) <= 4) amounts += 2;
@@ -3008,15 +3041,17 @@
         }
         if (isEncounter(fight, 4, 259) && currentAttack(fight).name.startsWith("Baleful Eye")) {
             for (let stack = 0; stack < (fight.poisonStacks ?? 0); stack++) {
-                if (roll("1d6", random).total <= 3) healEnemy(fight, 4);
-                else damage(fight, "hero", roll("1d3", random).total, false);
+                if (rollEncounter("1d6", random, "Baleful Eye · Outcome").total <= 3) healEnemy(fight, 4);
+                else damage(fight, "hero", rollEncounter("1d3", random, "Baleful Eye · Damage").total, false);
             }
         }
         for (const effect of effects) {
             if (effect.condition && !fight.hero.conditions[effect.condition]) continue;
-            for (const grant of effect.counters) addCounters(fight, "hero", grant.status, roll(grant.amount, random).total);
+            for (const grant of effect.counters) {
+                addCounters(fight, "hero", grant.status, rollEncounter(grant.amount, random, name + " · " + grant.status + " counters").total);
+            }
             if (effect.loss) for (const stat of ["stamina", "spirit"]) fight.hero[stat] = Math.max(0, fight.hero[stat] - effect.loss);
-            if (effect.heal) healEnemy(fight, roll(effect.heal, random).total);
+            if (effect.heal) healEnemy(fight, rollEncounter(effect.heal, random, name + " · Enemy healing").total);
             if (effect.healPerCounter) healEnemy(fight, effect.healPerCounter.reduce((sum, status) => sum + fight.hero.counters[status], 0));
             if (effect.siphon) healEnemy(fight, result.before - result.after);
             if (effect.defence) (fight.defencePenalties ??= []).push({ ...effect.defence,
@@ -3041,10 +3076,10 @@
     function applyEncounterOnHit(fight, key, result, random) {
         const hero = fight.hero;
         const counter = (status, amount) => addCounters(fight, "hero", status, amount);
-        const dice = expression => roll(expression, random).total;
+        const dice = expression => rollEncounter(expression, random, key.slice(key.indexOf(" ") + 1) + " · Effect").total;
         const harm = expression => damage(fight, "hero", dice(expression), true);
-        const check = (attribute, target) => rollHero("2d6", random, key.split(" ").slice(1).join(" ") +
-            " · " + attribute + " check", hero[attribute]).total >= target;
+        const check = (attribute, target) => rollCombatChallenge(fight, attribute, target, random,
+            key.split(" ").slice(1).join(" ") + " · " + attribute + " check");
         switch (key) {
             case "1:48 Dire Growth": {
                 const roots = fight.enemy.actions.find(attack => attack.name.startsWith("Biting Roots"));
@@ -3160,11 +3195,9 @@
 
     function resolveEncounterDamage(fight, name, random) {
         fight.phase = "afterDefence";
-        const dice = expression => roll(expression, random).total;
-        const check = (stat, difficulty, bonus = 0) => {
-            fight.lastRoll = rollHero("2d6", random, stat + " check · " + name, fight.hero[stat] + bonus);
-            return fight.lastRoll.total >= difficulty;
-        };
+        const dice = expression => rollEncounter(expression, random, currentAttack(fight).name.split(" (")[0] + " · Effect").total;
+        const check = (stat, difficulty, bonus = 0) => rollCombatChallenge(fight, stat, difficulty, random,
+            stat + " check · " + name, bonus);
         const hurt = (amount, bypass = true) => applyEnemyDamage(fight, amount, bypass, random);
         switch (name) {
             case "sunken echoes":
@@ -3250,13 +3283,13 @@
     function resolveRoundRules(fight, random) {
         const attack = fight.attackIndex == null ? null : currentAttack(fight);
         const name = attack?.name.split(" (")[0];
-        const dice = expression => roll(expression, random).total;
+        const dice = expression => rollEncounter(expression, random, (name ?? fight.enemy.name) + " · Round-end effect").total;
         if (isEncounter(fight, 4, 127) && fight.enemyTookDamage) fight.enemy.armour = Math.max(3, fight.enemy.armour - 1);
         if (isEncounter(fight, 1, 345)) fight.hero.health = Math.min(20, fight.hero.health + 1);
         if (isEncounter(fight, 2, 30) && fight.enemyTookDamage && fight.enemy.armour > 1) fight.pending.push({ kind: "carapace" });
         if (isEncounter(fight, 2, 475)) damage(fight, "enemy", 2, true);
         if (isEncounter(fight, 4, 133)) {
-            if (fight.enemy.ignited) damage(fight, "enemy", roll("3d3", random).total, true);
+            if (fight.enemy.ignited) damage(fight, "enemy", rollEncounter("3d3", random, "Effigy of Flame · Damage").total, true);
             if (attack?.name.startsWith("Molten Spray")) {
                 fight.enemy.fire = (fight.enemy.fire ?? 0) + 1;
                 if (fight.enemy.fire >= 6) fight.enemy.ignited = true;
@@ -3281,7 +3314,8 @@
             damage(fight, "enemy", dice(hasKeyword(fight, "dwindling") ? "1d3+1" : "1d6"), true);
         }
         if (isEncounter(fight, 4, 299) && name === "Falling Daggers") {
-            damage(fight, "enemy", roll("4d6", random).dice.filter(face => face <= 3).reduce((sum, face) => sum + face, 0), true);
+            const attackRoll = rollEncounter("4d6", random, "Falling Daggers · Damage");
+            damage(fight, "enemy", attackRoll.dice.filter(face => face <= 3).reduce((sum, face) => sum + face, 0), true);
         }
         if (isEncounter(fight, 4, 350) && ["Grinding Strain", "Friction Sparks"].includes(name)) {
             addCounters(fight, "hero", "lightning", 1);
@@ -3315,9 +3349,9 @@
             if (effect.type !== "roundEnd" || (effect.keyword && !hasKeyword(fight, effect.keyword)) ||
                 (!effect.each && (effect.nonRed ? attack?.parry == null : !enemyRuleMatches(rule, attack)))) continue;
             if (effect.status) addCounters(fight, effect.side, effect.status, effect.amount);
-            if (effect.damage) damage(fight, effect.side, roll(effect.damage, random).total, true);
+            if (effect.damage) damage(fight, effect.side, rollEncounter(effect.damage, random, rule.name + " · Damage").total, true);
             if (effect.attrition && fight.attrition) damage(fight, effect.side, Math.ceil(fight.attrition / effect.attrition), true);
-            if (effect.heal && fight.enemy.health > 0) healEnemy(fight, roll(effect.heal, random).total);
+            if (effect.heal && fight.enemy.health > 0) healEnemy(fight, rollEncounter(effect.heal, random, rule.name + " · Enemy healing").total);
         }
     }
 
@@ -3330,13 +3364,12 @@
         }
         if (!isEncounter(fight, 4, 281) || !attack.name.startsWith("Break the Cycle")) return false;
         const wisdom = fight.talents?.includes("Cosmic Wisdom") ? 2 : 0;
-        fight.lastRoll = rollHero("2d6", random, "Break the Cycle · Will check", fight.hero.will + wisdom);
-        if (fight.lastRoll.total >= 13) phaseChange(fight, 0);
+        if (rollCombatChallenge(fight, "will", 13, random, "Break the Cycle · Will check", wisdom)) phaseChange(fight, 0);
         else {
             phaseChange(fight, 1);
             addCounters(fight, "hero", "curse", 2);
         }
-        if (fight.hero.conditions.curse) damage(fight, "hero", roll("2d3", random).total, true);
+        if (fight.hero.conditions.curse) damage(fight, "hero", rollEncounter("2d3", random, "Break the Cycle · Curse damage").total, true);
         return true;
     }
 
@@ -3569,7 +3602,7 @@
     }
 
     function finishReviewedRoll(fight, random, forcedSuccess = false) {
-        const { kind, difficulty, wind, leap } = fight.rollReview;
+        const { kind, difficulty, wind, leap, parryReroll } = fight.rollReview;
         delete fight.rollReview;
         const total = fight.lastRoll?.total;
         if (kind === "attack") {
@@ -3590,6 +3623,12 @@
             return;
         }
         fight.hit = !forcedSuccess && total < difficulty;
+        if (parryReroll && total >= difficulty) {
+            fight.attackModifier++;
+            if (parryReroll === "obsidianRam" && !isEncounter(fight, 4, 369)) {
+                damage(fight, "enemy", rollHero("2d3", random, "Obsidian Ram damage").total, true);
+            }
+        }
         if (fight.response === "parry" && !isEncounter(fight, 4, 369)) {
             if (!forcedSuccess && total === difficulty && equippedTrait(fight, "PERFECT BLOCK")) {
                 queueStrikeChoice(fight, "Perfect Block", [{ id: "damage", label: "Deal 1 damage" }]);
@@ -3655,10 +3694,7 @@
         for (const index of indices) fight.lastRoll.dice[index] = roll("1d6", random).total;
         fight.lastRoll.modifier += offer.bonus ?? 0;
         fight.lastRoll.total = fight.lastRoll.dice.reduce((sum, die) => sum + die, fight.lastRoll.modifier);
-        if (fight.lastRoll.total >= fight.rollReview.difficulty) {
-            if (offer.id === "shieldBash" || offer.id === "obsidianRam") fight.attackModifier++;
-            if (offer.id === "obsidianRam" && !isEncounter(fight, 4, 369)) damage(fight, "enemy", rollHero("2d3", random, "Obsidian Ram damage").total, true);
-        }
+        if (offer.id === "shieldBash" || offer.id === "obsidianRam") fight.rollReview.parryReroll = offer.id;
         if (offer.limit) fight.usages[offer.id] = { count: (fight.usages[offer.id]?.count ?? 0) + (offer.remaining ? indices.length : 1), round: fight.round };
         const canStillReview = reviewSuccessOptions(fight).length || reviewDiceOptions(fight).length ||
             (fight.rollReview.kind === "defence" && fight.response === "evade" && availableRollSupplies(fight, "evadeRoll").length);
@@ -3800,7 +3836,8 @@
         delete fight.bonusDamageDice;
         for (const [resource, cost] of Object.entries(costs)) {
             const pool = resource === "freeEvades" ? fight : fight.hero;
-            pool[resource] -= cost;
+            if (resource === "health") spendHeroHealth(fight, cost);
+            else pool[resource] -= cost;
         }
         if (action.ranged) fight.ammo--;
         applyTwinResolve(fight);
@@ -3849,8 +3886,9 @@
             }
             if (effect.kind === "exitWarSuit") leaveWarSuit(fight);
             if (effect.kind === "attachmentTest") {
-                fight.lastRoll = rollHero("2d6", random, "Unravelling Darkness · Will check", fight.hero.will);
-                if (fight.lastRoll.total < 9) fight.attachment = (fight.attachment ?? 0) + 1;
+                if (!rollCombatChallenge(fight, "will", 9, random, "Unravelling Darkness · Will check")) {
+                    fight.attachment = (fight.attachment ?? 0) + 1;
+                }
             }
             if (effect.kind === "escape" && fight.hero.health > 0 && rollHero("1d6", random, "Break free").total < (effect.impaled ? 4 : 3)) {
                 if (effect.impaled) addCounters(fight, "hero", "bleed", 2);
@@ -3871,13 +3909,15 @@
                 if (fight.round === 1 && !fight.openingTraits) {
                     fight.openingTraits = true;
                     if (equippedTrait(fight, "RHYTHMIC STRIKE")) fight.rhythmicRerolls = 4;
-                    if (equippedTrait(fight, "WATERY GRAVE") && fight.elements.includes("water")) addCounters(fight, "enemy", "drenched", 1);
-                    if (equippedTrait(fight, "UNSPOKEN WILL")) {
-                        queueCounterChoice(fight, "Unspoken Will", "enemy", statuses, 3, 1, true);
-                    }
-                    if (equippedTrait(fight, "HUNTER’S MARK")) {
-                        damage(fight, "enemy", rollHero("1d3", random, "Hunter’s Mark damage").total, true);
-                        queueCounterChoice(fight, "Hunter’s Mark", "enemy", statuses, 1, 1);
+                    if (!isEncounter(fight, 4, 369)) {
+                        if (equippedTrait(fight, "WATERY GRAVE") && fight.elements.includes("water")) addCounters(fight, "enemy", "drenched", 1);
+                        if (equippedTrait(fight, "UNSPOKEN WILL")) {
+                            queueCounterChoice(fight, "Unspoken Will", "enemy", statuses, 3, 1, true);
+                        }
+                        if (equippedTrait(fight, "HUNTER’S MARK")) {
+                            damage(fight, "enemy", rollHero("1d3", random, "Hunter’s Mark damage").total, true);
+                            queueCounterChoice(fight, "Hunter’s Mark", "enemy", statuses, 1, 1);
+                        }
                     }
                     if (passive(fight, "Starlit Champion")) {
                         fight.hero.health += fight.elements.length;
@@ -3900,7 +3940,7 @@
                 fight.prone = fight.hero.stamina === 0;
                 fight.broken = fight.hero.spirit === 0;
                 delete fight.brokenSpiritRestored;
-                if (fight.elements.includes("water") && equippedTrait(fight, "COLD DOMINION")) {
+                if (!isEncounter(fight, 4, 369) && fight.elements.includes("water") && equippedTrait(fight, "COLD DOMINION")) {
                     addCounters(fight, "enemy", "frost", Number(fight.prone) + Number(fight.broken));
                 }
                 fight.response = null;
@@ -3924,7 +3964,7 @@
             }
             case "brokenDamage":
                 damage(fight, "hero", fight.brokenDamage, true);
-                if (equippedTrait(fight, "MIND DRENCH")) {
+                if (equippedTrait(fight, "MIND DRENCH") && !isEncounter(fight, 4, 369)) {
                     damage(fight, "enemy", fight.lastRoll.dice.filter(die => die === 3 || die === 4).length, true);
                     addCounters(fight, "enemy", "drenched", fight.lastRoll.dice.filter(die => die === 6).length);
                 }
@@ -3934,7 +3974,7 @@
                 const attacks = fight.enemy.actions;
                 if (fight.enemy.random) {
                     const teotal = isEncounter(fight, 2, 204) ? fight.enemy.targets?.[0] : null;
-                    const { total } = setRoll(fight, "1d6", teotal?.health > 0 && teotal.health <= 15 ? 2 : 0, random);
+                    const { total } = setRoll(fight, "1d6", teotal?.health > 0 && teotal.health <= 15 ? 2 : 0, random, "Enemy attack selection");
                     fight.attackIndex = attacks.findIndex(action => action.faces.includes(Math.min(total, 6)));
                     if (fight.attackIndex < 0) throw Error("This attack table has an uncovered dice face. Edit the fight state to set the attack.");
                 } else fight.attackIndex = orderedAttack(fight);
@@ -3971,7 +4011,7 @@
                     if (modifier && applied) applied.note = "−1 from poison";
                     return applied;
                 }
-                setRoll(fight, spec.expression, modifier, random);
+                setRoll(fight, spec.expression, modifier, random, currentAttack(fight).name.split(" (")[0] + " · Enemy damage");
                 fight.phase = "applyEnemyDamage";
                 break;
             }
@@ -4105,10 +4145,12 @@
                 const dice = pool.appliedDice;
                 let adjusted = pool.total;
                 if (isEncounter(fight, 1, 461) && fight.talents?.includes("Insight")) adjusted += 2;
-                if (isEncounter(fight, 3, 481) && adjusted > effectiveArmour(fight, "enemy") && roll("1d6", random).total >= 5) adjusted -= 2;
+                if (isEncounter(fight, 3, 481) && adjusted > effectiveArmour(fight, "enemy") &&
+                    rollEncounter("1d6", random, "Chitinous Plate · Damage reduction").total >= 5) adjusted -= 2;
                 const hindsight = fight.sight?.type === "hindsight" && fight.round <= fight.sight.through ?
                     dice.reduce((sum, die) => sum + Math.min(die - 1, 2), 0) : 0;
-                const rolled = fight.enemy.dynamicArmour && !fight.strike.bypass ? roll("1d6", random).total : effectiveArmour(fight, "enemy");
+                const rolled = fight.enemy.dynamicArmour && !fight.strike.bypass ?
+                    rollEncounter("1d6", random, "Enemy armour").total : effectiveArmour(fight, "enemy");
                 const armour = Math.max(0, rolled - (rule?.armourPierce ?? 0) - (fight.strike.resonance ?? 0));
                 const immune = fight.strike.elements?.some(element => fight.enemy.immuneElements?.includes(element));
                 const result = damage(fight, "enemy", immune ? 0 : adjusted - hindsight, fight.strike.bypass, fight.strike.targetIndex, armour);
@@ -4154,7 +4196,7 @@
                 if (fight.coyoteCall && !fight.warSuit) damage(fight, "enemy", 1, false);
                 for (const undertow of fight.undertows ?? []) {
                     if (undertow.round === fight.round && targetOf(fight, "enemy", undertow.index).health > 0) {
-                        const armour = fight.enemy.dynamicArmour ? roll("1d6", random).total : undefined;
+                        const armour = fight.enemy.dynamicArmour ? rollEncounter("1d6", random, "Undertow · Enemy armour").total : undefined;
                         damage(fight, "enemy", rollHero("3d3", random, "Undertow damage").total, false, undertow.index, armour);
                     }
                 }
@@ -4375,10 +4417,45 @@
         return Object.hasOwn(heroRollOperations, name);
     }
 
+    function combatChallengeOptions(fight, attribute) {
+        if (fight.warSuit) return [];
+        const inventory = supplyBlockedReason(fight, "inventory") ? [] : fight.supplies?.inventory ?? [];
+        return challengeOptions({ inventory, passives: fight.passives ?? [], echoKnowingUsed: fight.echoKnowingUsed }, { attribute });
+    }
+
+    function applyEffectRollChoice(fight, result, choice, random) {
+        const { id, die, face } = choice;
+        if (id === "echo") {
+            fight.echoKnowingUsed = true;
+            result.automatic = "Echo of Knowing";
+        } else if (id === "diviner") {
+            result.total += face - result.dice[die];
+            result.dice[die] = face;
+        } else if (id.startsWith("item:")) {
+            const index = Number(id.slice(5));
+            const items = fight.supplies.inventory;
+            const item = items[index];
+            if (normalize(item.name) === "obsidian figurine") result.automatic = item.name;
+            else {
+                result.modifier += 2;
+                result.total += 2;
+            }
+            if (!(equippedTrait(fight, "SCAVENGE") && rollHero("1d6", random, "Scavenge").total === 6) && !--item.uses) items.splice(index, 1);
+            (fight.supplyUsed ??= {}).inventory = fight.round;
+        } else {
+            result.total += 6 - result.dice[die];
+            result.dice[die] = 6;
+            useFaceReplacement(fight, id);
+        }
+    }
+
     function runHeroRolls(fight, operation, args, random = Math.random, previous) {
         if (fight.heroRollReview) throw Error("Resolve the current die roll first.");
         const handler = heroRollOperations[operation];
-        if (!previous && !faceReplacements(fight, [1]).length) return handler(fight, args, random);
+        const darkMayBeInvoked = operation === "invoke" && hasShadowLuck(fight);
+        const challengeMayBeRolled = ["advance", "damageDecision", "resolveSpecialEnemyDamage"].includes(operation) &&
+            combatChallengeOptions(fight, "will").length;
+        if (!previous && !darkMayBeInvoked && !challengeMayBeRolled && !faceReplacements(fight, [1]).length) return handler(fight, args, random);
         const before = copy(fight);
         // Replay the action from its unchanged starting state with the rolls already shown to the player.
         const draws = [...(previous?.draws ?? [])];
@@ -4391,21 +4468,23 @@
             if (draw === draws.length) draws.push(random());
             return draws[draw++];
         };
-        recordedRandom.heroDice = (result, label) => {
+        recordedRandom.heroDice = (result, label, challenge, allowShadowLuck = true) => {
             const index = group++;
             if (Object.hasOwn(choices, index)) {
-                for (const { id, die } of choices[index]) {
-                    result.total += 6 - result.dice[die];
-                    result.dice[die] = 6;
-                    useFaceReplacement(fight, id);
-                }
+                for (const choice of choices[index]) applyEffectRollChoice(fight, result, choice, recordedRandom);
                 return result;
             }
-            const options = faceReplacements(fight, result.dice);
-            if (!options.length) return result;
-            review = { operation, args: copy(args), draws, choices, index, label, result, replacements: [],
-                options: options.map(option => ({ ...option, remaining: option.id === "shadowLuck" ?
-                    2 - (fight.usages.shadowLuck?.count ?? 0) : 1 })) };
+            const helpers = challenge ? combatChallengeOptions(fight, challenge.attribute).map(option => ({
+                ...option, id: option.index == null ? option.id : "item:" + option.index
+            })) : [];
+            const faces = helpers.some(option => option.reroll) ? result.dice.map(() => 1) : result.dice;
+            const options = faceReplacements(fight, faces, allowShadowLuck).map(option => ({
+                ...option, indices: option.indices.filter(die => option.id !== "shadowLuck" || result.dice[die] === 1),
+                remaining: option.id === "shadowLuck" ? 2 - (fight.usages.shadowLuck?.count ?? 0) : 1
+            }));
+            if (!options.length && !helpers.length) return result;
+            review = { operation, args: copy(args), draws, choices, index, label, result, replacements: [], options };
+            if (challenge) review.challenge = { ...challenge, options: helpers };
             throw stop;
         };
         try {
@@ -4426,6 +4505,41 @@
         review.replacements.push({ id, die });
         option.remaining--;
         for (const choice of review.options) choice.indices = choice.indices.filter(index => index !== die);
+    }
+
+    function helpHeroEffectChallenge(fight, id, indices = [], random = Math.random) {
+        const review = fight.heroRollReview;
+        const options = review?.challenge?.options;
+        const option = options?.find(value => value.id === id);
+        if (!option) throw Error("That challenge ability is unavailable.");
+        if (option.reroll) {
+            if (!indices.length || new Set(indices).size !== indices.length || indices.some(die => die !== 0 && die !== 1)) {
+                throw Error("Choose one or both challenge dice.");
+            }
+            for (const die of indices) {
+                const face = roll("1d6", random).total;
+                review.result.total += face - review.result.dice[die];
+                review.result.dice[die] = face;
+                review.replacements.push({ id, die, face });
+            }
+            for (const replacement of review.options) {
+                for (const die of indices) {
+                    replacement.indices = replacement.indices.filter(index => index !== die);
+                    if (replacement.id !== "shadowLuck" || review.result.dice[die] === 1) replacement.indices.push(die);
+                }
+                replacement.indices.sort((a, b) => a - b);
+            }
+        } else {
+            review.replacements.push({ id });
+            if (option.automatic) review.result.automatic = option.label.split(" · ")[0];
+            else {
+                review.result.modifier += 2;
+                review.result.total += 2;
+            }
+        }
+        review.challenge.options = option.automatic ? [] : options.filter(value => value.id !== id &&
+            (option.index == null || value.index == null));
+        if (option.automatic) review.options = [];
     }
 
     function acceptHeroEffectRoll(fight, random = Math.random) {
@@ -4469,5 +4583,5 @@
         replaceReviewedDie: (fight, id, index, skull, random) => runHeroRolls(fight, "replaceReviewedDie", [id, index, skull], random),
         resolveSpecialEnemyDamage: (fight, amounts, bypass, random) => runHeroRolls(fight, "resolveSpecialEnemyDamage", [amounts, bypass], random),
         artfulDodge: (fight, random) => runHeroRolls(fight, "artfulDodge", [], random),
-        changeHeroEffectDie, acceptHeroEffectRoll, isHeroRollOperation };
+        changeHeroEffectDie, helpHeroEffectChallenge, acceptHeroEffectRoll, isHeroRollOperation };
 })();

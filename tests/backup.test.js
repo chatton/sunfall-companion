@@ -106,3 +106,27 @@ test("An in-progress hero effect roll and its chosen replacement survive save im
     expect(accepted.present.heroRollReview).toBeUndefined();
     expect(S.redo(S.undo(accepted)).present).toEqual(accepted.present);
 });
+
+test("Combat challenge helpers survive save import and Echo stays spent when restarting", () => {
+    const enemy = globalThis.sunfallCatalog.encounters.find(item => item.book === 4 && item.entry === 281);
+    const hero = { ...S.createHero(), passives: ["Glyph: Diviner", "Echo of Knowing"] };
+    const initial = S.timeline(S.start(hero, enemy, [null, null], []));
+    const ready = S.transition(initial, "Break the Cycle", state => {
+        state.phase = "enemySelect";
+        state.enemyPhase = 1;
+        state.cursor = 3;
+        S.advance(state, () => 0);
+    });
+    const rerolled = S.transition(ready, "Diviner", state => S.helpHeroEffectChallenge(state, "diviner", [0], () => 0.99));
+    const echoed = S.transition(rerolled, "Echo of Knowing", state => S.helpHeroEffectChallenge(state, "echo"));
+    const imported = backup.decode(backup.encode({ hero, fight: echoed })).fight;
+    expect(imported).toEqual(echoed);
+    const resolved = S.transition(imported, "Accept", state =>
+        S.acceptHeroEffectRoll(state, () => { throw Error("Unexpected fresh draw"); }));
+    expect(resolved.present.lastRoll).toMatchObject({ automatic: "Echo of Knowing", dice: [6, 1] });
+    expect(resolved.present.echoKnowingUsed).toBe(true);
+    expect(resolved.present.enemyPhase).toBe(0);
+    expect(S.restartCombat(resolved, hero).present.echoKnowingUsed).toBe(true);
+    expect(S.undo(resolved).present.echoKnowingUsed).toBeUndefined();
+    expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
+});
