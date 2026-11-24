@@ -37,6 +37,17 @@
             list(value.immune, string);
     }
 
+    function heroRollReview(value) {
+        const replacement = item => record(item) && ["beyondTheGrave", "shadowLuck"].includes(item.id) && nonnegative(item.die);
+        return record(value) && Sunfall.isHeroRollOperation(value.operation) && Array.isArray(value.args) &&
+            list(value.draws, draw => Number.isFinite(draw) && draw >= 0 && draw < 1) &&
+            record(value.choices) && Object.values(value.choices).every(items => list(items, replacement)) &&
+            nonnegative(value.index) && string(value.label) && record(value.result) &&
+            list(value.result.dice, Number.isInteger) && Number.isInteger(value.result.total) &&
+            Number.isInteger(value.result.modifier) && list(value.replacements, replacement) &&
+            list(value.options, option => named(option) && string(option.id) && nonnegative(option.remaining) && list(option.indices, nonnegative));
+    }
+
     function combatState(fight) {
         if (fight === null) return true;
         if (!record(fight) || !phases.has(fight.phase) || !Number.isInteger(fight.round) || fight.round < 1 ||
@@ -49,6 +60,7 @@
             (fight.reservePistols == null || list(fight.reservePistols, item => weapon(item) && item.kind === "PISTOL")) &&
             (fight.flourishWeapons == null || list(fight.flourishWeapons, weapon)) &&
             (fight.echoStillnessUsed == null || typeof fight.echoStillnessUsed === "boolean") &&
+            (fight.heroRollReview == null || heroRollReview(fight.heroRollReview)) &&
             (fight.ranged == null || weapon(fight.ranged)) && (fight.rangedChoice == null || weapon(fight.rangedChoice)) &&
             list(fight.abilities, named) && list(fight.pending, record) && record(fight.usages) &&
             (fight.supplies == null || (record(fight.supplies) && list(fight.supplies.inventory, gear) &&

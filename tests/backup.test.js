@@ -86,3 +86,23 @@ test("A saved adventure keeps spent Echo abilities and the undoable challenge re
     S.addCounters(nextFight, "hero", "frost", 6);
     expect(S.canEchoStillness(nextFight)).toBe(false);
 });
+
+test("An in-progress hero effect roll and its chosen replacement survive save import", () => {
+    const { encounters, inventory, weapons } = globalThis.sunfallCatalog;
+    const hero = { ...S.createHero(), passives: ["Beyond the Grave"],
+        inventory: [inventory.find(item => item.name === "LAST BULLET")] };
+    const opponent = encounters.find(item => item.book === 2 && item.entry === 376);
+    const state = S.start(hero, opponent, [weapons[0], null], []);
+    S.advance(state);
+    S.advance(state);
+    let fight = S.transition(S.timeline(state), "One Shot", current => S.useSupply(current, "inventory", 0, () => 0));
+    fight = S.transition(fight, "Beyond the Grave", current => S.changeHeroEffectDie(current, "beyondTheGrave", 0));
+    const imported = backup.decode(backup.encode({ hero, fight })).fight;
+    expect(imported).toEqual(fight);
+    const accepted = S.transition(imported, "Resolve One Shot", current =>
+        S.acceptHeroEffectRoll(current, () => { throw Error("Unexpected fresh draw"); }));
+    expect(accepted.present.enemy.health).toBe(state.enemy.health - 10);
+    expect(accepted.present.supplies.inventory).toEqual([]);
+    expect(accepted.present.heroRollReview).toBeUndefined();
+    expect(S.redo(S.undo(accepted)).present).toEqual(accepted.present);
+});

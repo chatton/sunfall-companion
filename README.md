@@ -29,7 +29,7 @@ Run `bun test` after generating the catalog. Book 1 entry 74 is a starting point
 
 The prototype includes the hero sheet, four-book weapon and encounter lookup, dice and challenge rolls, and the core combat flow. During a fight, Undo and Redo restore saved state at each step, including recorded dice, passive effects, limited uses, and manual edits. The combat log shows the most recent steps.
 
-The extracted catalogs are candidates and still need review. The engine automates a subset of the printed weapon abilities and general combat rules. Use the manual ability or state controls for encounter-specific mechanics and gear effects that still need implementation. Read the original entry when the app flags special rules.
+The app uses the extracted catalogs to automate combat. The encounter entry supplies the surrounding story instructions and choices. Manual ability and state controls are available to record rulings.
 
 ## Combat audit
 
@@ -77,9 +77,10 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 1 §53 and glossary PDF pp. 192, 194, and Book 2 §173 | Titan's Heart pays 5 Spirit for Mountain Skin. Tanned Rockhide pays 4. Book 1's two different costs remain indexed by page. |
 | Book 2 §409 | Staff of Lament retains Night Shards' printed 4d3 despite its five-or-six trigger. A die replacement can produce a qualifying face. |
 | Book 1 §§174, 291, Book 2 §312, and Book 4 glossary PDF p. 195 | Storm Claw and Celestial Cyclone check whether Wind Rush was cast last round. The evade can fail and still qualify, while Wind Rush's own retaliation requires success. |
+| Book 4 §§335, 407 and glossary PDF p. 198 | Beyond the Grave and Shadow Luck apply to dice rolled for the hero during combat. This includes inventory effects, recovery checks, invocation consequences, and separate damage dice. The app treats enemy rolls and battlefield events as distinct from the hero's rolls. Changes are confirmed before effects and charges are applied. |
 
-### Remaining coverage
+### Coverage inventory
 
-[The open audit inventory](docs/combat-audit-gaps.tsv) lists remaining armour and talisman traits, inventory rules, codices, passives, augment effects, and printed variants that still need source checks. The independent audit indexed 139 encounters, 573 attack rows, and 350 notes. Encounter row and note counts do not establish correct behavior across every encounter and equipment combination. The six multi-round regression scenarios give execution evidence for the named interactions above.
+[The audit inventory](docs/combat-audit-gaps.tsv) tracks open rules and source comparisons. The initial audit indexed 139 encounters, 573 attack rows, and 350 notes. The six multi-round regression scenarios exercise the interactions named above. Separate tests exercise dice replacement during Fickle Fates, Lightning Whip, and Resilient, including usage limits, Dark, and saved roll review.
 
 Chipped Wealth offers an optional gemstone worth 3 barter after victory, provided the pack has space. Entries with no printed charge can still have passive combat behavior, such as First Strike on the carried Scaled Sheathe.

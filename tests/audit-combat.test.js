@@ -4071,3 +4071,74 @@ test("Scavenge also preserves a charged invocation item on six", () => {
         expect(fight.supplies.inventory[0]?.uses ?? 0).toBe(charm.uses - Number(face !== 6));
     }
 });
+
+test("Beyond the Grave can change Fickle Fates before its outcome, with no extra roll or charge on Undo and Redo", () => {
+    const item = find("inventory", "VOLATILE MIX");
+    const fight = ready(start(2, 376, "RIME SPEAR", hero({ passives: ["Beyond the Grave"], inventory: [item] })));
+    const rolled = S.transition(S.timeline(fight), "Use Volatile Mix", state => S.useSupply(state, "inventory", 0, dice([1])));
+    expect(rolled.present.heroRollReview).toMatchObject({ label: "Fickle Fates", result: { dice: [1], total: 1 } });
+    expect(rolled.present.supplies.inventory[0].uses).toBe(item.uses);
+    expect(rolled.present.hero.health).toBe(40);
+    const chosen = S.transition(rolled, "Beyond the Grave", state => S.changeHeroEffectDie(state, "beyondTheGrave", 0));
+    expect(chosen.present.heroRollReview.result.dice).toEqual([6]);
+    expect(chosen.present.usages.beyondTheGrave).toBeUndefined();
+    const applied = S.transition(chosen, "Resolve Fickle Fates", state => S.acceptHeroEffectRoll(state, dice([6])));
+    expect(applied.present.heroRollReview).toBeUndefined();
+    expect(applied.present.supplies.inventory[0].uses).toBe(item.uses - 1);
+    expect([applied.present.hero.health, applied.present.hero.spirit, applied.present.hero.stamina]).toEqual([46, 44, 44]);
+    expect(applied.present.usages.beyondTheGrave.count).toBe(1);
+    expect(S.undo(applied).present).toEqual(chosen.present);
+    expect(S.redo(S.undo(applied)).present).toEqual(applied.present);
+});
+
+test("Separate Lightning Whip dice can use both Shadow Luck replacements before resolving counters", () => {
+    const fight = ready(start(2, 376, "SERPENT’S TIDE", hero({ passives: ["Shadow Luck"] }), ["wind", "dark"]));
+    S.strike(fight, action(fight, "LIGHTNING WHIP"));
+    until(fight, "heroDamage");
+    S.advance(fight, dice([2, 2, 1, 3, 4, 1]));
+    expect(fight.heroRollReview.result.dice).toEqual([1, 3, 4, 1]);
+    expect(fight.heroRollReview.options[0].indices).toEqual([0, 3]);
+    S.changeHeroEffectDie(fight, "shadowLuck", 0);
+    expect(() => S.changeHeroEffectDie(fight, "shadowLuck", 0)).toThrow("available die");
+    S.changeHeroEffectDie(fight, "shadowLuck", 3);
+    S.acceptHeroEffectRoll(fight, () => { throw Error("The saved roll should be reused"); });
+    expect(fight.bonusDamageDice).toEqual([6, 3, 4, 6]);
+    expect(fight.usages.shadowLuck.count).toBe(2);
+    expect(S.advance(fight).packets).toEqual([5]);
+    S.advance(fight);
+    expect(fight.enemy.counters.lightning).toBe(2);
+});
+
+test("Beyond the Grave can prevent a failed Resilient check without rerolling opponent damage", () => {
+    const armourItem = find("armour", "SERPENTSCALE JERKIN");
+    const h = hero({ armourItem, armour: armourItem.armour, health: 1, passives: ["Beyond the Grave"] });
+    const fight = start(2, 376, "RIME SPEAR", h);
+    until(fight, "defend");
+    S.defend(fight, "take");
+    S.advance(fight);
+    S.advance(fight, dice([1]));
+    expect(fight.heroRollReview.label).toBe("Resilient");
+    expect(fight.pending[0].kind).toBe("resilient");
+    S.changeHeroEffectDie(fight, "beyondTheGrave", 0);
+    const damage = S.acceptHeroEffectRoll(fight, () => { throw Error("The saved roll should be reused"); });
+    expect(damage.after).toBe(3);
+    expect(fight.usages.resilient.count).toBe(1);
+    expect(fight.enemy.counters.venom).toBe(0);
+});
+
+test("Champion’s Favour grants Shadow Luck only on Dark hero effect rolls", () => {
+    const talisman = S.applyAugment(find("talismans", "PALESTONE STRENGTH"), "talisman", find("augments", "CHAMPION’S FAVOUR"));
+    const item = find("inventory", "LAST BULLET");
+    for (const [elements, face, givesChoice] of [[[], 1, false], [["dark"], 1, true], [["dark"], 2, false]]) {
+        const h = hero({ talismans: [talisman], inventory: [item] });
+        const fight = ready(start(2, 376, "RIME SPEAR", h, elements));
+        S.useSupply(fight, "inventory", 0, dice([face]));
+        expect(Boolean(fight.heroRollReview)).toBe(givesChoice);
+        if (givesChoice) {
+            S.changeHeroEffectDie(fight, "shadowLuck", 0);
+            S.acceptHeroEffectRoll(fight);
+            expect(fight.enemy.health).toBe(28);
+            expect([fight.hero.stamina, fight.hero.spirit]).toEqual([42, 42]);
+        } else expect(fight.enemy.health).toBe(38);
+    }
+});

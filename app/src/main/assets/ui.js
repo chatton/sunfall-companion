@@ -1246,6 +1246,17 @@
 
     function conduct(fight) {
         if (fight.phase === "finished") return [node("p", fight.outcome + " · Your starting conditions have been restored.")];
+        if (fight.heroRollReview) {
+            const review = fight.heroRollReview;
+            return [node("p", review.label + " · " + formatRoll(review.result)),
+                action("Accept roll", () => step("Accept " + review.label, S.acceptHeroEffectRoll, S.advanceActionRolls), { primary: true }),
+                ...review.options.filter(option => option.remaining && option.indices.length).map(option =>
+                    action(option.name, () => modal(option.name, close => option.indices.map(index =>
+                        action("Change die " + (index + 1) + " (" + review.result.dice[index] + ") to 6", () => {
+                            step(option.name, state => S.changeHeroEffectDie(state, option.id, index));
+                            close();
+                        })))))];
+        }
         if (fight.pending.length) {
             const effect = fight.pending[0];
             if (S.canEchoStillness(fight)) return [group("row",
@@ -1578,6 +1589,7 @@
     }
 
     function currentStepTitle(fight) {
+        if (fight.heroRollReview) return "Review effect roll";
         if (fight.pending.length) return "Pending effect";
         if (fight.hero.health <= 0 || fight.enemy.health <= 0) return "";
         if (fight.phase === "defend") return "Choose a defence";
@@ -1652,7 +1664,7 @@
             return;
         }
         const editable = fight.phase !== "finished";
-        const weaponChoices = fight.warSuit || fight.phase !== "roundStart" || fight.pending.length ? [] : fight.ranged ?
+        const weaponChoices = fight.heroRollReview || fight.warSuit || fight.phase !== "roundStart" || fight.pending.length ? [] : fight.ranged ?
             [action("Return to original loadout", () => step("Switch to original loadout", state => S.switchWeapon(state, null)))] :
             (fight.rangedChoice ? [fight.rangedChoice] : saved.hero.weapons.filter(item => item.kind.includes("(RANGED)")))
                 .map(item => action("Equip " + item.name, () =>
@@ -1672,7 +1684,7 @@
             ...(enemy.targets && editable ? [group("row", ...enemy.targets.map((target, index) =>
                 action(target.name + " · " + target.health + "/" + target.maxHealth + " HP", () =>
                     step("Target " + target.name, state => S.selectTarget(state, index), state => state),
-                { disabled: !target.health, primary: index === fight.targetIndex })))] : []),
+                { disabled: Boolean(fight.heroRollReview) || !target.health, primary: index === fight.targetIndex })))] : []),
             node("small", hero.stamina + " stamina · " + hero.spirit + " spirit · " + S.effectiveArmour(fight, "hero") + " armour"),
             ...(fight.elements.length ? [node("small", (fight.invocationName ? fight.invocationName + " · " : "Elements · ") +
                 fight.elements.join(", "))] : []));
@@ -1689,7 +1701,7 @@
             if (attacks.isConnected) attackTableOpen = attacks.open;
         });
         root.append(toolbar, attacks, combatTimeline(history, fight, weaponChoices));
-        if (editable) {
+        if (editable && !fight.heroRollReview) {
             const manual = fight.abilities.filter(item => item.trigger === "manual");
             const controls = fold("Abilities and manual controls",
                 statusPanel("Hero", { ...fight.hero, armour: S.effectiveArmour(fight, "hero") }, "hero", editable),
@@ -1713,7 +1725,7 @@
                 if (controls.isConnected) manualControlsOpen = controls.open;
             });
             root.append(controls);
-        } else {
+        } else if (!editable) {
             const outcome = fight.outcome === "Defeat" ? enemy.resolution?.defeat : enemy.resolution?.victory;
             if (outcome) root.append(section("Encounter outcome", node("p", outcome)));
             if (S.canClaimChippedWealth(fight)) root.append(action("Chipped Wealth · Take gemstone (3 barter)", () =>
