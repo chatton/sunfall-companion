@@ -83,6 +83,7 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 2 §§194, 475, 499, 500, Book 4 §§281, 431, 439 | Printed challenges during combat offer applicable choice controls before the outcome. Diviner can reroll one or both dice on Will challenges, and Echo of Knowing spends its once-per-adventure use on acceptance. Carried challenge items use the normal combat inventory limit and respect equipment restrictions such as Itzpapalotl's Weightless Burden. |
 | Book 1 §201, Book 2 §390 and Book 4 §93 | Shield Bash and Obsidian Ram award their benefits when the final parry reroll succeeds. A legal die replacement or a Rebound payment can make the check succeed. |
 | Book 4 §369 | The Flesh Cloud takes weapon damage and counters from qualifying ranged attacks following an evade. The ranged counters can still trigger damage at their threshold. Other sources, including opening talisman effects and the bleed from Blight Bark, are blocked. |
+| Book 3 §355 | Order of the Circle restores inventory and codex charges spent during the fight. Changes made to carried gear outside the fight stay in effect. |
 
 ### Coverage inventory
 

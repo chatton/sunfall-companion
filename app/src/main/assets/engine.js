@@ -143,10 +143,46 @@
         return { ...history, past: [...history.past, { state: history.present, label: "Clear combat" }], present: null, future: [] };
     }
 
+    function updateCombatSupplies(fight, hero) {
+        const supplies = { inventory: copy(hero.inventory), codices: copy(hero.codices), stash: copy(hero.stash ?? []),
+            talismans: copy(hero.talismans) };
+        if (fight.recoverSupplies) {
+            for (const key of ["inventory", "codices"]) {
+                const before = fight.supplies[key];
+                if (JSON.stringify(before) !== JSON.stringify(supplies[key])) {
+                    fight.recoverSupplies[key] = rebaseRecoveredSupplies(fight.recoverSupplies[key], before, supplies[key]);
+                }
+            }
+        }
+        fight.supplies = supplies;
+    }
+
+    function rebaseRecoveredSupplies(recovery, before, after) {
+        // Only charges spent in this fight carry over to the current inventory.
+        const identity = item => JSON.stringify({ ...item, uses: undefined });
+        const currentUses = new Map();
+        for (const item of before) {
+            const id = identity(item);
+            currentUses.set(id, (currentUses.get(id) ?? 0) + (item.uses ?? 0));
+        }
+        const result = copy(after);
+        for (const item of recovery) {
+            const id = identity(item);
+            const presentUses = Math.min(item.uses ?? 0, currentUses.get(id) ?? 0);
+            currentUses.set(id, (currentUses.get(id) ?? 0) - presentUses);
+            const spent = (item.uses ?? 0) - presentUses;
+            if (!spent) continue;
+            const match = result.find(candidate => identity(candidate) === id && candidate.uses < item.uses);
+            const returned = match ? Math.min(spent, item.uses - match.uses) : 0;
+            if (returned) match.uses += returned;
+            if (spent > returned) result.push({ ...item, uses: spent - returned });
+        }
+        return result;
+    }
+
     function syncCombatSupplies(fight, hero) {
         fight.attachment = hero.attachment;
-        fight.supplies = { inventory: copy(hero.inventory), codices: copy(hero.codices), stash: copy(hero.stash ?? []),
-            talismans: copy(hero.talismans) };
+        updateCombatSupplies(fight, hero);
         if (hero.echoStillnessUsed) fight.echoStillnessUsed = true;
         if (hero.echoKnowingUsed) fight.echoKnowingUsed = true;
     }
@@ -195,10 +231,12 @@
         return transition(history, retry ? "Retry encounter" : "Restart combat", state => {
             for (const key of Object.keys(state)) delete state[key];
             Object.assign(state, copy(initial));
-            if (history.present.echoStillnessUsed) state.echoStillnessUsed = true;
-            if (history.present.echoKnowingUsed != null) state.echoKnowingUsed = history.present.echoKnowingUsed;
             state.retries = (history.present.retries ?? 0) + Number(retry);
             syncCombatSupplies(state, hero);
+            for (const key of ["echoStillnessUsed", "echoKnowingUsed"]) {
+                if (history.present[key] ?? hero[key]) state[key] = true;
+                else delete state[key];
+            }
             state.supplyUsed = {};
             if (state.recoverSupplies) {
                 state.recoverSupplies = { inventory: copy(hero.inventory), codices: copy(hero.codices) };
@@ -4614,7 +4652,7 @@
         canEchoHolding, narrativeLoss, useBrotulaRoe, redeemFoolsGlamour,
         startTlachtli, tlachtliRoll, tlachtliReroll, tlachtliResolve, dispelEcho, isPersistent, codexSpell, canSpellbind, frostEdgeWeapons,
         savageCounter, useSavageCounter, matadorCounter, useMatadorCounter, canElementalFlux, elementalFlux, canClaimChippedWealth, claimChippedWealth, endStrike, reviewRerollOptions, chooseCarapace, removeEnemyCounter, combatEnded,
-        clearCombat, restartCombat, restoreClearedCombat, isTalisman, moveTalisman, damagePools, damageDiceOptions, damageAddons, damageReviewOptions, canSunkenEcho, useSunkenEcho,
+        clearCombat, restartCombat, restoreClearedCombat, updateCombatSupplies, isTalisman, moveTalisman, damagePools, damageDiceOptions, damageAddons, damageReviewOptions, canSunkenEcho, useSunkenEcho,
         canArtfulDodge, reviewSuccessOptions, availableRollSupplies, strikeCosts, canFerocity, canAffordStrike, canUseGraveAugment, useGraveAugment, chooseLunation, chooseResource, chooseCounter, counterChoiceOptions, additionalCounterOptions, chooseAdditionalCounter, canReposition, reposition, uniqueOptions, reviewDiceOptions, normalize,
         advance: (fight, random) => runHeroRolls(fight, "advance", [], random),
         invoke: (fight, spell, random, supply) => runHeroRolls(fight, "invoke", [spell, supply], random),

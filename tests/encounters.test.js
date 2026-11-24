@@ -651,6 +651,35 @@ test("A carried challenge item can prevent Crushing Tentacles’ damage and spen
     expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
 });
 
+test("Tezcahua restores only inventory and codex charges spent in this fight after an outside gear edit", () => {
+    const mushrooms = { ...inventory.find(item => item.name === "DRIED MUSHROOMS"), uses: 1 };
+    const figurine = inventory.find(item => item.name === "OBSIDIAN FIGURINE");
+    const bark = { ...codices.find(item => item.name === "ROTTED BARK"), uses: 1 };
+    const character = { ...S.createHero(), health: 4, inventory: [mushrooms, figurine], codices: [bark] };
+    const fight = S.start(character, enemy(3, 355), [null, null], ["earth"]);
+    S.advance(fight, d1);
+    S.advance(fight, d1);
+    const stored = S.transition(S.timeline(fight), "Use inventory and codex", state => {
+        S.useSupply(state, "inventory", 0, d1);
+        S.useSupply(state, "codices", 0, d1);
+    });
+    expect(stored.present.supplies.inventory).toEqual([figurine]);
+    expect(stored.present.supplies.codices).toEqual([]);
+    const external = { ...character, inventory: [], codices: [] };
+    const restored = S.restoreClearedCombat(S.clearCombat(stored), external);
+    expect(restored.present.supplies.inventory).toEqual([]);
+    const defeated = S.transition(restored, "Defeat", state => {
+        S.defend(state, "take");
+        S.advance(state, d1);
+        S.advance(state, d1);
+    });
+    expect(defeated.present.outcome).toBe("Defeat");
+    expect(defeated.present.supplies.inventory).toEqual([mushrooms]);
+    expect(defeated.present.supplies.codices).toEqual([bark]);
+    expect(S.undo(defeated).present.supplies.inventory).toEqual([]);
+    expect(S.redo(S.undo(defeated)).present.supplies.inventory).toEqual([mushrooms]);
+});
+
 test("Soul Burn reviews the hero’s reflection check and resulting damage separately", () => {
     const hero = { ...S.createHero(), special: ["Smoked Mirror"], passives: ["Shadow Luck"] };
     const opponent = enemy(3, 127);

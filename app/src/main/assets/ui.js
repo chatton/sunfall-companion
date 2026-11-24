@@ -70,9 +70,7 @@
                     for (const key of keys) present.supplies[key] ??= S.copy(previous[key] ?? []);
                     data.fight = { ...data.fight, present };
                 }
-                data.fight = S.transition(data.fight, "Update carried supplies or stash", state => {
-                    for (const key of keys) state.supplies[key] = S.copy(data.hero[key] ?? []);
-                });
+                data.fight = S.transition(data.fight, "Update carried supplies or stash", state => S.updateCombatSupplies(state, data.hero));
             }
             if (data.fight?.present && previous.attachment !== data.hero.attachment) {
                 data.fight = S.transition(data.fight, "Update attachment", state => { state.attachment = data.hero.attachment; });

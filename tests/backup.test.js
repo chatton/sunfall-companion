@@ -165,6 +165,7 @@ test("Undo clear combat synchronizes an Echo use reverted while combat was clear
     const active = S.timeline(S.start(hero, enemy, [null, null], []));
     const restoredHistory = S.restoreClearedCombat(S.clearCombat(active), { ...hero, echoKnowingUsed: false });
     expect(S.undo(restoredHistory).present.echoKnowingUsed).toBeUndefined();
+    expect(S.restartCombat(restoredHistory, { ...hero, echoKnowingUsed: false }).present.echoKnowingUsed).toBeUndefined();
     const restored = restoredHistory.present;
     restored.attackIndex = restored.enemy.actions.findIndex(action => action.name.startsWith("Crushing Tentacles"));
     restored.phase = "defend";
