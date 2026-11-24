@@ -52,7 +52,7 @@
         update(data => {
             const previous = data.hero;
             data.hero = S.copy(data.hero);
-            change(data.hero);
+            change(data.hero, data);
             const keys = ["inventory", "codices", "stash", "talismans"];
             if (data.fight?.present?.supplies && keys.some(key =>
                 JSON.stringify(previous[key] ?? []) !== JSON.stringify(data.hero[key] ?? []))) {
@@ -81,6 +81,9 @@
         const attachment = fight.present?.attachment;
         if (attachment != null && data.fight?.present?.attachment !== attachment) {
             data.hero = { ...data.hero, attachment };
+        }
+        if (fight.present && Boolean(data.fight?.present?.echoStillnessUsed) !== Boolean(fight.present.echoStillnessUsed)) {
+            data.hero = { ...data.hero, echoStillnessUsed: Boolean(fight.present.echoStillnessUsed) };
         }
         if (after) {
             for (const key of ["inventory", "codices", "stash", "talismans"]) {
@@ -701,10 +704,31 @@
         const attr = select("Attribute", [["might", "Might"], ["agility", "Agility"], ["will", "Will"]], "might");
         const target = number("Target", 8, 1);
         const modifier = number("Extra modifier", 0, -99, 99);
+        const history = saved.challenge;
+        const challenge = history?.present;
+        const changeChallenge = change => heroChange((hero, data) => {
+            if (JSON.stringify(hero.inventory) !== JSON.stringify(challenge.inventory) ||
+                Boolean(hero.echoKnowingUsed) !== challenge.echoKnowingUsed) throw Error("The hero’s supplies changed. Roll a new challenge.");
+            const next = change(history, hero);
+            hero.inventory = S.copy(next.present.inventory);
+            hero.echoKnowingUsed = next.present.echoKnowingUsed;
+            data.challenge = next;
+        });
+        const challengeResult = challenge && group("stack",
+            node("p", (challenge.automatic ? challenge.automatic + " · Automatic success" :
+                formatRoll(challenge.result) + (challenge.result.total >= challenge.target ? " · Success" : " · Failure")) +
+                " · Target " + challenge.target),
+            group("row", ...S.challengeOptions(saved.hero, challenge).map(option =>
+                action(option.label, () => changeChallenge((current, hero) =>
+                    S.transition(current, option.label, state => S.helpChallenge(state, hero, option.id))))),
+                ...(history.past.length ? [action("Undo challenge ability", () => changeChallenge(S.undo))] : []),
+                ...(history.future.length ? [action("Redo challenge ability", () => changeChallenge(S.redo))] : [])));
         root.append(section("Dice roller", group("row", ...["1d3", "1d6", "2d6"].map(dice =>
             action(dice, () => rollDice(dice)))), form([expression.element], "Roll", () => rollDice(expression.get())), output),
         section("Challenge test", form([group("grid", attr.element, target.element, modifier.element)],
-            "Roll challenge", () => rollDice("2d6", saved.hero[attr.get()] + modifier.get(), target.get()))), tlachtliPanel());
+            "Roll challenge", () => update(data => {
+                data.challenge = S.timeline(S.startChallenge(data.hero, attr.get(), target.get(), modifier.get()));
+            })), ...(challengeResult ? [challengeResult] : [])), tlachtliPanel());
     }
 
     function tlachtliPanel() {
@@ -1120,6 +1144,9 @@
         if (fight.phase === "finished") return [node("p", fight.outcome + " · Your starting conditions have been restored.")];
         if (fight.pending.length) {
             const effect = fight.pending[0];
+            if (S.canEchoStillness(fight)) return [group("row",
+                action("Echo of Stillness · Ignore " + effect.status, () => step("Echo of Stillness", S.echoStillness)),
+                action("Resolve " + effect.status, () => step("Resolve " + effect.status, S.advance), { primary: true }))];
             if (effect.kind === "lunation") return [group("row",
                 action("Heal 2 health", () => step("Lunation · Heal 2 health", state => S.chooseLunation(state, "health"))),
                 action("Restore 3 spirit", () => step("Lunation · Restore 3 spirit", state => S.chooseLunation(state, "spirit"))))];

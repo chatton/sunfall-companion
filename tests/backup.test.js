@@ -71,3 +71,18 @@ test("Quickdraw equipment and its Undo survive backup export and import", () => 
     expect(imported.present.reservePistols).toEqual([]);
     expect(S.undo(imported).present).toEqual(original);
 });
+
+test("A saved adventure keeps spent Echo abilities and the undoable challenge result", () => {
+    const { encounters, weapons } = globalThis.sunfallCatalog;
+    const hero = { ...S.createHero(), passives: ["Echo of Knowing", "Echo of Stillness"], echoStillnessUsed: true };
+    const challenge = S.timeline(S.startChallenge(hero, "will", 20, 0, () => 0));
+    const applied = S.transition(challenge, "Use Echo", current => S.helpChallenge(current, hero, "echo"));
+    const decoded = backup.decode(backup.encode({ hero: { ...hero, echoKnowingUsed: true }, fight: null, challenge: applied }));
+    expect(decoded.hero.echoStillnessUsed).toBe(true);
+    expect(decoded.hero.echoKnowingUsed).toBe(true);
+    expect(decoded.challenge.present.automatic).toBe("Echo of Knowing");
+    expect(S.undo(decoded.challenge).present).toEqual(challenge.present);
+    const nextFight = S.start(decoded.hero, encounters[0], [weapons[0], null], []);
+    S.addCounters(nextFight, "hero", "frost", 6);
+    expect(S.canEchoStillness(nextFight)).toBe(false);
+});

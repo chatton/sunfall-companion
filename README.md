@@ -62,9 +62,12 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 4 §180 | Resilient resolves before Last Breath when both could prevent a defeat. A successful roll restores health lost to damage earlier that round and prevents further health damage for the round. On-hit counters still apply. |
 
 | Book 3 §469 and Book 3 glossary PDF p. 201 | Mictlan Curse uses the local acquisition rule of two curse and two venom counters while Black Bite remains recorded. The glossary lists four curse counters. |
+| Book 4 §35 and glossary PDF p. 197 | Mind Well refers to current Spirit after the hero becomes Broken. The hero has zero Spirit at the start of a Broken round, so the app applies the bonus once after normal Broken recovery, using the amount just restored. Water must be present at recovery. |
+| Book 2 §278 and Book 4 §369 | Flourish replaces a carried weapon with another of the same type and spends the round's attack. A ranged replacement brings its printed ammunition. In the Flesh Cloud fight, the book's defeat condition still applies as soon as the current weapon runs out of ammo. |
+| Books 1 §118, 2 §§61, 71, 300, 3 §§25, 60, 472, and 4 §439 | The challenge roller offers applicable inventory and Echo of Knowing after rolling and before the player follows the book’s result. Spent charges and Echo uses are undoable from the Dice screen. |
 
 ### Remaining coverage
 
 [The open audit inventory](docs/combat-audit-gaps.tsv) lists remaining armour and talisman traits, inventory rules, codices, passives, augment effects, and printed variants that still need source checks. The independent audit indexed 139 encounters, 573 attack rows, and 350 notes. Encounter row and note counts do not establish correct behavior across every encounter and equipment combination. The six multi-round regression scenarios give execution evidence for the named interactions above.
 
-Fool's Glamour is a barter rule. Echo of Holding applies to narrative inventory loss. Echo of Knowing applies to challenge tests. Chipped Wealth offers an optional gemstone worth 3 barter after victory, provided the pack has space. Entries with no printed charge can still have passive combat behavior, such as First Strike on the carried Scaled Sheathe.
+Fool's Glamour is a barter rule. Echo of Holding applies to narrative inventory loss. Chipped Wealth offers an optional gemstone worth 3 barter after victory, provided the pack has space. Entries with no printed charge can still have passive combat behavior, such as First Strike on the carried Scaled Sheathe.

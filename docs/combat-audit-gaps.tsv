@@ -1,17 +1,7 @@
 Family	Book	PDF page	Section	Source	Rule	Remaining work
-Armour trait	2	51	146	SERPENTSCALE JERKIN	RESILIENT	Manual or partial combat effect
-Armour trait	2	51	146	SERPENTSCALE JERKIN	CHARM	Manual or partial combat effect
-Armour trait	3	149	418	SECOND SKIN	PURIFICATION	Manual or partial combat effect
-Armour trait	3	149	418	SECOND SKIN	TENACIOUS	Manual or partial combat effect
-Armour trait	3	158	443	RUSTED CORAZA	DEFLECTION	Manual or partial combat effect
-Armour trait	3	158	443	RUSTED CORAZA	RESILIENT	Manual or partial combat effect
 Armour trait	3	170	475	BLOODFEATHER HARNESS	HOWLER’S DEFIANCE (FIRE)	Manual or partial combat effect
 Armour trait	3	170	475	BLOODFEATHER HARNESS	LAST STAND	Manual or partial combat effect
-Armour trait	4	183	442	CASTILIAN LION-GUARD	ASCENDANT GUARD	Manual or partial combat effect
-Talisman trait	1	46	111	SHADOW HEART	POUNCE	Manual or partial combat effect
 Talisman trait	1	110	302	XIUH’S EYE	FLAME SHIELD (FIRE)	Manual or partial combat effect
-Talisman trait	1	150	422	AFTERLIFE CHARM	CHARM	Manual or partial combat effect
-Talisman trait	1	159	451	PATHFINDER’S WAY	CHARM	Manual or partial combat effect
 Talisman trait	2	128	360	BLOODFIRE	CONFLAGRATION (2D6, FIRE)	Manual or partial combat effect
 Talisman trait	3	14	34	DARKWATER PENDANT	SHADOW LEAP	Manual or partial combat effect
 Talisman trait	3	72	197	ERRANT SEEKER	ELEMENTAL FLUX	Manual or partial combat effect
@@ -19,35 +9,21 @@ Talisman trait	3	72	197	ERRANT SEEKER	HUNTER’S MARK	Manual or partial combat e
 Talisman trait	3	110	309	DARKWATER PENDANT	SHADOW LEAP	Manual or partial combat effect
 Talisman trait	3	147	413	SOULS UNBOUND	WIND BULLETS (WIND)	Manual or partial combat effect
 Talisman trait	3	155	436	BLIGHTED SPINNERET	SPLINTERED WEB (EARTH)	Manual or partial combat effect
-Talisman trait	3	192	522	DRUMMER’S BONE	PERFECT BEAT	Manual or partial combat effect
-Talisman trait	3	192	522	DRUMMER’S BONE	RHYTHMIC STRIKE	Manual or partial combat effect
-Talisman trait	4	16	35	LUMINAR’S PENDANT	MIND WELL (WATER)	Manual or partial combat effect
-Talisman trait	4	27	67	SWALLOWED SUN	ECLIPSE (4D3+1)	Manual or partial combat effect
 Talisman trait	4	27	67	SWALLOWED SUN	FIRE AURA (FIRE)	Manual or partial combat effect
 Talisman trait	4	75	184	CHITTERBONE CHARM	AGILE SNIPER	Manual or partial combat effect
-Talisman trait	4	85	209	JADE SPIDERS	RAVENOUS SWARM	Manual or partial combat effect
 Talisman trait	4	174	425	THE FIRST SPARK	ELDER’S FORESIGHT	Manual or partial combat effect
 Codex	4	131	318	BRITTLE PAPERS	BOON OF WIND	Manual or partial item effect
 Inventory	1	46	108	JADE AND OPAL BEADS	WIND BULLETS (WIND)	Manual or partial item effect
-Inventory	1	49	118	JADE PETALS	(ADD 2 TO A WILL / CHALLENGE CHECK)	Manual or partial item effect
 Inventory	1	56	143	AMANITA CAPS	(GIVE A COMBAT MOVE / BLEED FOR ONE COMBAT)	Manual or partial item effect
 Inventory	1	73	197	JADE AND OPAL BEADS	WIND BULLETS (WIND)	Manual or partial item effect
 Inventory	1	81	219	EXPLORER’S JOURNAL	PICTOGRAPHY TALENT	Talent acquisition
 Inventory	2	8	15	BROTULA ROE	(GAIN THE INSIGHT TALENT / ONCE PER USE)	Manual or partial item effect
-Inventory	2	22	61	OBSIDIAN FIGURINE	(SUCCEED AT ANY / CHALLENGE CHECK)	Manual or partial item effect
-Inventory	2	26	71	JADE PETALS	(ADD 2 TO A WILL / CHALLENGE CHECK)	Manual or partial item effect
 Inventory	2	33	92	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
 Inventory	2	34	95	BLIGHTFLY EGGS	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
-Inventory	2	47	131	ORDER OF DEATH	EXECUTION	Manual or partial item effect
 Inventory	2	49	136	STEEL MORION	GLANCING BLOW	Combat, narrative, or acquisition timing to verify
-Inventory	2	51	146	SACRED SALTS	PURIFICATION	Manual or partial item effect
 Inventory	2	82	227	BLIGHTFLY EGGS	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
-Inventory	2	98	278	CAPTAIN’S CAPE	FLOURISH	Combat, narrative, or acquisition timing to verify
-Inventory	2	106	300	SERPENT’S TONGUE	(ADD 2 TO ANY / CHALLENGE CHECK ROLL)	Manual or partial item effect
 Inventory	2	133	374	PHOENIX EMBERS	FIRE AURA	Manual or partial item effect
 Inventory	2	148	412	TOXIC POWDER	POISON CLOUD	Manual or partial item effect
-Inventory	3	11	25	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Manual or partial item effect
-Inventory	3	22	60	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Manual or partial item effect
 Inventory	3	23	63	CROAKER’S MAW	POISON CLOUD	Manual or partial item effect
 Inventory	3	26	72	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
 Inventory	3	33	90	AMBER VESSEL	PRESERVATION	Manual or partial item effect
@@ -57,13 +33,11 @@ Inventory	3	124	349	LAST BULLET	ONE SHOT	Manual or partial item effect
 Inventory	3	135	380	THUNDER SCALES	CHAIN LIGHTNING	Manual or partial item effect
 Inventory	3	161	450	VOLATILE MIX	FICKLE FATES	Manual or partial item effect
 Inventory	3	166	466	STEEL MORION	GLANCING BLOW	Combat, narrative, or acquisition timing to verify
-Inventory	3	169	472	DARKWATER WORT	(GAIN +2 TO A WILL-BASED / CHALLENGE TEST)	Manual or partial item effect
 Inventory	4	20	48	SORCERER’S TEAR	CURSED EYE	Combat frost automated; inventory permanence is recorded manually
 Inventory	4	48	120	SCARLET GROWTH	(GIVE A COMBAT MOVE / VENOM FOR ONE COMBAT)	Manual or partial item effect
 Inventory	4	73	180	EVERBRIGHT GEMS	FOOL’S GLAMOUR	Barter
 Inventory	4	133	322	WEBBED SPORES	POX FUNGUS	Manual or partial item effect
 Inventory	4	149	363	DROWNED SALTS	STINGING STUPOR	Combat, narrative, or acquisition timing to verify
-Inventory	4	149	363	SHAMAN’S NOSE-RING	STORM CALLER	Combat, narrative, or acquisition timing to verify
 Inventory	4	150	365	SINGING WHETSTONE	(GIVE A WEAPON +1 DAMAGE / FOR ONE COMBAT)	Manual or partial item effect
 Augment	2	181	501	PHOENIX FEATHER	FIRE AURA	Manual or partial combat effect
 Augment	3	174	486	GIBBOUS HEART	BLOOD MARK	Manual or partial combat effect
@@ -74,10 +48,7 @@ Hero-sheet passive	2	73	206	Hero sheet	Awakened Vigour	Manual or partial combat 
 Hero-sheet passive	4	139	335	Hero sheet	Beyond the Grave	Manual or partial combat effect
 Hero-sheet passive	4	90	221	Hero sheet	Blood Stoked	Manual or partial combat effect
 Hero-sheet passive	4	20	48	Hero sheet	Cursed Eye	Combat frost automated; inventory permanence is recorded manually
-Hero-sheet passive	3	183	501	Hero sheet	Divine Destiny	Manual or partial combat effect
 Hero-sheet passive	4	181	439	Hero sheet	Echo of Holding	Narrative inventory loss
-Hero-sheet passive	4	181	439	Hero sheet	Echo of Knowing	Challenge test
-Hero-sheet passive	4	181	439	Hero sheet	Echo of Stillness	Manual or partial combat effect
 Hero-sheet passive				Hero sheet	Glyph: Adept	Manual or partial combat effect
 Hero-sheet passive				Hero sheet	Glyph: Diviner	Manual or partial combat effect
 Hero-sheet passive				Hero sheet	Glyph: Stalker	Manual or partial combat effect

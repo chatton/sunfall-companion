@@ -24,6 +24,8 @@
             list(hero.weapons, weapon) && list(hero.invocations, invocation) &&
             ["talismans", "inventory", "codices", "journal"].every(key => list(hero[key], gear)) &&
             (hero.stash == null || list(hero.stash, gear)) && (hero.attrition == null || nonnegative(hero.attrition)) &&
+            (hero.echoStillnessUsed == null || typeof hero.echoStillnessUsed === "boolean") &&
+            (hero.echoKnowingUsed == null || typeof hero.echoKnowingUsed === "boolean") &&
             (hero.armourItem == null || gear(hero.armourItem));
     }
 
@@ -43,6 +45,8 @@
             nonnegative(fight.enemy.defence) && list(fight.elements, string) &&
             list(fight.loadout, item => item === null || weapon(item)) &&
             (fight.reservePistols == null || list(fight.reservePistols, item => weapon(item) && item.kind === "PISTOL")) &&
+            (fight.flourishWeapons == null || list(fight.flourishWeapons, weapon)) &&
+            (fight.echoStillnessUsed == null || typeof fight.echoStillnessUsed === "boolean") &&
             (fight.ranged == null || weapon(fight.ranged)) && (fight.rangedChoice == null || weapon(fight.rangedChoice)) &&
             list(fight.abilities, named) && list(fight.pending, record) && record(fight.usages) &&
             (fight.supplies == null || (record(fight.supplies) && list(fight.supplies.inventory, gear) &&
@@ -54,10 +58,17 @@
             (fight.attackIndex == null || (Number.isInteger(fight.attackIndex) && !!fight.enemy.actions[fight.attackIndex]));
     }
 
-    function validFight(history) {
-        if (history === null) return true;
-        const entry = value => record(value) && string(value.label) && combatState(value.state);
-        return record(history) && combatState(history.present) && list(history.past, entry) && list(history.future, entry);
+    function validHistory(history, validState) {
+        const entry = value => record(value) && string(value.label) && validState(value.state);
+        return record(history) && validState(history.present) && list(history.past, entry) && list(history.future, entry);
+    }
+
+    function challengeState(challenge) {
+        return record(challenge) && ["might", "agility", "will"].includes(challenge.attribute) &&
+            Number.isInteger(challenge.target) && challenge.target >= 1 && list(challenge.inventory, gear) &&
+            typeof challenge.echoKnowingUsed === "boolean" && (challenge.automatic == null || string(challenge.automatic)) &&
+            record(challenge.result) && Number.isInteger(challenge.result.modifier) && Number.isInteger(challenge.result.total) &&
+            list(challenge.result.dice, value => Number.isInteger(value) && value >= 1 && value <= 6) && challenge.result.dice.length === 2;
     }
 
     function encode(state) {
@@ -76,7 +87,8 @@
             throw Error("This Sunfall backup format or version is unsupported.");
         }
         const state = file.format === format ? file.state : file;
-        if (!record(state) || !validHero(state.hero) || !validFight(state.fight)) {
+        if (!record(state) || !validHero(state.hero) || (state.fight !== null && !validHistory(state.fight, combatState)) ||
+            (state.challenge != null && !validHistory(state.challenge, challengeState))) {
             throw Error("This file does not contain a complete Sunfall save.");
         }
         return state;
