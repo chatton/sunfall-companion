@@ -130,3 +130,38 @@ test("Combat challenge helpers survive save import and Echo stays spent when res
     expect(S.undo(resolved).present.echoKnowingUsed).toBeUndefined();
     expect(S.redo(S.undo(resolved)).present).toEqual(resolved.present);
 });
+
+test("A pending item-assisted challenge is protected from clearing and legacy cleared reviews discard stale selections", () => {
+    const { encounters, inventory } = globalThis.sunfallCatalog;
+    const figurine = inventory.find(item => item.name === "OBSIDIAN FIGURINE");
+    const hero = { ...S.createHero(), inventory: [figurine] };
+    const opponent = encounters.find(item => item.book === 4 && item.entry === 431);
+    const state = S.start(hero, opponent, [null, null], []);
+    state.phase = "defend";
+    state.attackIndex = state.enemy.actions.findIndex(action => action.name.startsWith("Crushing Tentacles"));
+    S.defend(state, "take");
+    const reviewed = S.transition(S.timeline(state), "Roll Might challenge", current => S.advance(current, () => 0));
+    const chosen = S.transition(reviewed, "Choose Figurine", current => S.helpHeroEffectChallenge(current, "item:0"));
+    expect(() => S.clearCombat(chosen)).toThrow("Accept or undo");
+    const legacy = backup.decode(backup.encode({ hero, fight: { past: [...chosen.past,
+        { state: chosen.present, label: "Clear combat" }], present: null, future: [] } })).fight;
+    expect(S.restoreClearedCombat(legacy, hero).present).toEqual(chosen.present);
+    const changedHero = { ...hero, inventory: [] };
+    const restored = S.restoreClearedCombat(legacy, changedHero).present;
+    expect(restored.heroRollReview).toBeUndefined();
+    expect(restored.supplies.inventory).toEqual([]);
+    expect(S.advance(restored, () => 0)).toMatchObject({ packets: [3], after: 17 });
+});
+
+test("Undo clear combat synchronizes an Echo use reverted while combat was cleared", () => {
+    const enemy = globalThis.sunfallCatalog.encounters.find(item => item.book === 4 && item.entry === 431);
+    const hero = { ...S.createHero(), passives: ["Echo of Knowing"], echoKnowingUsed: true };
+    const active = S.timeline(S.start(hero, enemy, [null, null], []));
+    const restored = S.restoreClearedCombat(S.clearCombat(active), { ...hero, echoKnowingUsed: false }).present;
+    expect(restored.echoKnowingUsed).toBeUndefined();
+    restored.attackIndex = restored.enemy.actions.findIndex(action => action.name.startsWith("Crushing Tentacles"));
+    restored.phase = "defend";
+    S.defend(restored, "take");
+    S.advance(restored, () => 0);
+    expect(restored.heroRollReview.challenge.options.map(option => option.id)).toEqual(["echo"]);
+});

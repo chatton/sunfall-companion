@@ -1,6 +1,7 @@
 (() => {
     const copy = value => JSON.parse(JSON.stringify(value));
     const statuses = ["bleed", "curse", "drenched", "frost", "lightning", "venom"];
+    const rangedEffect = Symbol("ranged effect");
     const invocationElements = new Set(["wind", "fire", "water", "earth", "dark"]);
     const counters = () => Object.fromEntries(statuses.map(key => [key, 0]));
     const fixedRoll = /^\d{1,4}$/;
@@ -135,6 +136,7 @@
     }
 
     function clearCombat(history) {
+        if (history.present?.heroRollReview) throw Error("Accept or undo the current roll before clearing combat.");
         return { past: [...history.past, { state: history.present, label: "Clear combat" }], present: null, future: [] };
     }
 
@@ -148,8 +150,18 @@
 
     function restoreClearedCombat(history, hero) {
         const restored = undo(history);
-        const current = transition(restored, "Update carried supplies or attachment", state => syncCombatSupplies(state, hero));
-        return JSON.stringify(restored.present) === JSON.stringify(current.present) ? restored : current;
+        const current = transition(restored, "Update carried supplies or attachment", state => {
+            syncCombatSupplies(state, hero);
+            for (const key of ["echoStillnessUsed", "echoKnowingUsed"]) {
+                if (state[key] && !hero[key]) delete state[key];
+            }
+        });
+        if (JSON.stringify(restored.present) === JSON.stringify(current.present)) return restored;
+        if (current.present.heroRollReview) {
+            delete current.present.heroRollReview;
+            return { ...restored, present: current.present, future: [] };
+        }
+        return current;
     }
 
     function restartCombat(history, hero, retry = false) {
@@ -522,10 +534,8 @@
             addCounters(fight, "enemy", "bleed", 1, fight.strike?.targetIndex);
             damage(fight, "hero", 1, true);
         } },
-        "DEBILITATING SHOT": { ranged: true, bypass: true, effect: fight =>
-            addCounters(fight, "enemy", "venom", 1, fight.strike?.targetIndex) },
-        "NATURE’S STING": { ranged: true, bypass: true, effect: fight =>
-            addCounters(fight, "enemy", "venom", 2, fight.strike?.targetIndex) }
+        "DEBILITATING SHOT": { ranged: true, bypass: true, effect: fight => strikeCounters(fight, "venom", 1) },
+        "NATURE’S STING": { ranged: true, bypass: true, effect: fight => strikeCounters(fight, "venom", 2) }
     };
 
     function bonusDiceTotal(fight) {
@@ -541,7 +551,8 @@
     }
 
     function strikeCounters(fight, status, amount) {
-        if (amount) addCounters(fight, "enemy", status, amount, fight.strike?.targetIndex);
+        if (amount) addCounters(fight, "enemy", status, amount, fight.strike?.targetIndex,
+            fight.strike?.ranged ? rangedEffect : undefined);
     }
 
     const pistolAbilityIds = ["staggerShot", "explosiveShot", "ripshotRound", "unstableKnockback"];
@@ -1701,7 +1712,7 @@
             throw Error("Use this codex before the opponent’s damage is applied.");
         }
         if (spell.heal && fight.usages.lastBreath) throw Error("Last Breath prevents healing with items for the rest of this fight.");
-        if (spell.retaliate && isEncounter(fight, 4, 369)) throw Error("Only the equipped ranged weapon can damage this opponent.");
+        if ((spell.retaliate || spell.bleed) && isEncounter(fight, 4, 369)) throw Error("Only the equipped ranged weapon can affect this opponent.");
         if (spell.beforeCombat && (fight.phase !== "roundStart" || fight.round !== 1)) throw Error("Cast this codex before combat begins.");
         const frostWeapon = spell.enchant === "frostEdge" ?
             frostEdgeWeapons(fight).find(weapon => !options.weapon || weapon.name === options.weapon) : null;
@@ -2074,8 +2085,8 @@
         if (id === "scatteredRain") {
             fight.ammo--;
             const amount = rollHero("6d6", random, "Scattered Rain").dice.filter(die => die <= 3).reduce((sum, die) => sum + die, 0);
-            damage(fight, "enemy", amount, true);
-            if (amount && equippedTrait(fight, "STORM SHOT")) addCounters(fight, "enemy", "lightning", 2);
+            damage(fight, "enemy", amount, true, fight.targetIndex, undefined, rangedEffect);
+            if (amount && equippedTrait(fight, "STORM SHOT")) addCounters(fight, "enemy", "lightning", 2, fight.targetIndex, rangedEffect);
             endStrike(fight);
         }
         if (id === "consume") {
@@ -2225,9 +2236,11 @@
         fight.hero[resource] += resource === "health" ? 2 : 3;
     }
 
-    function queueCounterChoice(fight, name, side, types, remaining, change, distinct = false) {
+    function queueCounterChoice(fight, name, side, types, remaining, change, distinct = false, ranged = false) {
         if (!remaining || (change < 0 && !types.some(type => fight.hero.counters[type]))) return;
-        fight.pending.push({ kind: "counterChoice", name, side, types, remaining, change, distinct, index: fight.strike?.targetIndex ?? fight.targetIndex });
+        if (change > 0 && !allowsCombatEffect(fight, side, ranged ? rangedEffect : undefined)) return;
+        fight.pending.push({ kind: "counterChoice", name, side, types, remaining, change, distinct, ...(ranged ? { ranged } : {}),
+            index: fight.strike?.targetIndex ?? fight.targetIndex });
     }
 
     function queueAdditionalCounters(fight, name, side, types, remaining, outcome) {
@@ -2267,9 +2280,9 @@
         return effect.types.filter(type => effect.change > 0 || target.counters[type] > 0);
     }
 
-    function changeCounter(fight, side, type, amount, index = fight.targetIndex) {
+    function changeCounter(fight, side, type, amount, index = fight.targetIndex, source) {
         if (amount > 0) {
-            addCounters(fight, side, type, amount, index);
+            addCounters(fight, side, type, amount, index, source);
             return;
         }
         if (side === "hero" || !fight.enemy.targets) index = undefined;
@@ -2284,7 +2297,7 @@
     function chooseCounter(fight, type) {
         if (!counterChoiceOptions(fight).includes(type)) throw Error("Choose a valid counter.");
         const effect = fight.pending.shift();
-        changeCounter(fight, effect.side, type, effect.change, effect.index);
+        changeCounter(fight, effect.side, type, effect.change, effect.index, effect.ranged ? rangedEffect : undefined);
         if (effect.distinct) effect.types = effect.types.filter(choice => choice !== type);
         if (--effect.remaining && (effect.change > 0 || effect.types.some(type => fight.hero.counters[type]))) {
             fight.pending.unshift(effect);
@@ -2417,8 +2430,8 @@
             fight.enemy.armour--;
             return;
         }
-        if (status === "bleed") return damage(fight, side, equippedTrait(fight, "BLOOD MARK") ? 7 : 6, true, targetIndex);
-        if (status === "lightning") return damage(fight, side, effectiveArmour(fight, side), true, targetIndex);
+        if (status === "bleed") return damage(fight, side, equippedTrait(fight, "BLOOD MARK") ? 7 : 6, true, targetIndex, undefined, rangedEffect);
+        if (status === "lightning") return damage(fight, side, effectiveArmour(fight, side), true, targetIndex, undefined, rangedEffect);
         if (status === "curse" && side === "hero") target.spirit = 0;
         if (status === "frost" && side === "hero") target.stamina = 0;
         if (status === "venom" && side === "hero" && isEncounter(fight, 4, 259)) {
@@ -2443,8 +2456,13 @@
         if (effect.extra) applyCounters(fight, "hero", effect.status, effect.extra);
     }
 
-    function addCounters(fight, side, status, amount, index = fight.targetIndex) {
+    function allowsCombatEffect(fight, side, source) {
+        return side !== "enemy" || source === rangedEffect || !isEncounter(fight, 4, 369);
+    }
+
+    function addCounters(fight, side, status, amount, index = fight.targetIndex, source) {
         if (!statuses.includes(status) || !["hero", "enemy"].includes(side)) throw Error("Invalid counter.");
+        if (!allowsCombatEffect(fight, side, source)) return;
         if (side === "hero" || !fight.enemy.targets) index = undefined;
         const target = targetOf(fight, side, index);
         if (side === "enemy" && !target.health) return;
@@ -2668,12 +2686,13 @@
         return result;
     }
 
-    function damage(fight, side, amount, bypass, index = fight.targetIndex, rolledArmour) {
+    function damage(fight, side, amount, bypass, index = fight.targetIndex, rolledArmour, source) {
         const target = targetOf(fight, side, index);
         const packets = (Array.isArray(amount) ? amount : [amount]).map(value => Math.max(value, 0));
         const armour = bypass ? 0 : (rolledArmour ?? effectiveArmour(fight, side));
         const before = target.health;
         const result = { kind: "damage", side, packets, armour, bypass: Boolean(bypass), before, after: before };
+        if (!allowsCombatEffect(fight, side, source)) return result;
         if (side === "hero" && !fight.warSuit && fight.resilientRound === fight.round) return result;
         let availableDamage = packets.reduce((sum, value) => sum + Math.max(0, value - armour), 0);
         if (side === "hero" && fight.fallenHalo) {
@@ -3623,7 +3642,7 @@
             return;
         }
         fight.hit = !forcedSuccess && total < difficulty;
-        if (parryReroll && total >= difficulty) {
+        if (parryReroll && !fight.hit) {
             fight.attackModifier++;
             if (parryReroll === "obsidianRam" && !isEncounter(fight, 4, 369)) {
                 damage(fight, "enemy", rollHero("2d3", random, "Obsidian Ram damage").total, true);
@@ -3789,6 +3808,7 @@
         if (matador && !matadorCounter(fight)) throw Error("Matador’s Counter requires an available unblockable attack.");
         if ((!matador && fight.phase !== "attack") || fight.pending.length) throw Error("Wait for the attack phase.");
         if (fight.warSuit && !action.warSuit) throw Error("Only the war-suit’s attack is available.");
+        if (isEncounter(fight, 4, 369) && !action.ranged) throw Error("Only the equipped ranged weapon can affect this opponent.");
         if (missingElements(fight, action).length) throw Error("The required elements are not active.");
         if (action.ranged && (!fight.ranged || !fight.ammo || fight.hit || fight.response !== "evade")) {
             throw Error("Ranged attacks require ammo and a successful evade.");
@@ -4153,7 +4173,8 @@
                     rollEncounter("1d6", random, "Enemy armour").total : effectiveArmour(fight, "enemy");
                 const armour = Math.max(0, rolled - (rule?.armourPierce ?? 0) - (fight.strike.resonance ?? 0));
                 const immune = fight.strike.elements?.some(element => fight.enemy.immuneElements?.includes(element));
-                const result = damage(fight, "enemy", immune ? 0 : adjusted - hindsight, fight.strike.bypass, fight.strike.targetIndex, armour);
+                const result = damage(fight, "enemy", immune ? 0 : adjusted - hindsight, fight.strike.bypass, fight.strike.targetIndex,
+                    armour, fight.strike.ranged ? rangedEffect : undefined);
                 if (fight.strike.healDamage) fight.hero.health += result.before - result.after;
                 if (immune) result.note = "Opponent is immune to this element’s damage";
                 else if (pool.dice.some((die, index) => die !== pool.raw[index])) result.note = fight.strike.name + " used adjusted dice";
@@ -4176,8 +4197,8 @@
                     for (const status of actionCoatings(fight, fight.strike.name)) strikeCounters(fight, status, 1);
                 }
                 if (!immune && fight.strike.tidebrand) strikeCounters(fight, "venom", 1);
-                if (fight.strike.fatedHero && !immune) queueCounterChoice(fight, "Fated Hero", "enemy", statuses, 1, 1);
-                if (!immune && fight.strike.venom) addCounters(fight, "enemy", "venom", fight.strike.venom, fight.strike.targetIndex);
+                if (fight.strike.fatedHero && !immune) queueCounterChoice(fight, "Fated Hero", "enemy", statuses, 1, 1, false, fight.strike.ranged);
+                if (!immune && fight.strike.venom) strikeCounters(fight, "venom", fight.strike.venom);
                 endStrike(fight);
                 return result;
             }

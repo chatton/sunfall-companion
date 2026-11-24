@@ -79,8 +79,8 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 1 §§174, 291, Book 2 §312, and Book 4 glossary PDF p. 195 | Storm Claw and Celestial Cyclone check whether Wind Rush was cast last round. The evade can fail and still qualify, while Wind Rush's own retaliation requires success. |
 | Book 4 §§335, 407 and glossary PDF p. 198 | Beyond the Grave can change any combat die, including enemy or encounter rolls. Shadow Luck changes a 1 on a hero roll while Dark is active, including Shattered Soul after an invocation introduces Dark (Book 3 §343). Changes are confirmed before effects and charges apply. |
 | Book 2 §§194, 475, 499, 500, Book 4 §§281, 431, 439 | Printed challenges during combat offer applicable choice controls before the outcome. Diviner can reroll one or both dice on Will challenges, and Echo of Knowing spends its once-per-adventure use on acceptance. Carried challenge items use the normal combat inventory limit and respect equipment restrictions such as Itzpapalotl's Weightless Burden. |
-| Book 1 Scaled Shield, Book 2 Untamed Bulwark and Book 4 §93 | Shield Bash and Obsidian Ram award their benefits when the final, possibly modified parry reroll succeeds. |
-| Book 4 §369 | The Flesh Cloud takes weapon damage and counters from qualifying ranged attacks following an evade. Independent opening effects, such as Hunter's Mark and Mind Drench, are suppressed. |
+| Book 1 §201, Book 2 §390 and Book 4 §93 | Shield Bash and Obsidian Ram award their benefits when the final parry reroll succeeds. A legal die replacement or a Rebound payment can make the check succeed. |
+| Book 4 §369 | The Flesh Cloud takes weapon damage and counters from qualifying ranged attacks following an evade. The ranged counters can still trigger damage at their threshold. Other sources, including opening talisman effects and the bleed from Blight Bark, are blocked. |
 
 ### Coverage inventory
 

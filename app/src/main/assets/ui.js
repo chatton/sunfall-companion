@@ -1665,14 +1665,14 @@
         return group("round-flow", node("h3", "Round " + fight.round), flow);
     }
 
-    function confirmCombatAction(label, detail, change) {
+    function confirmCombatAction(label, detail, change, options) {
         return action(label, () => modal(label + "?", close => [
             node("p", detail),
             action("Confirm", () => {
                 update(data => setFight(data, change(data)));
                 close();
             }, { primary: true })
-        ], { dismissLabel: "Cancel", focusDismiss: true }));
+        ], { dismissLabel: "Cancel", focusDismiss: true }), options);
     }
 
     function combatScreen() {
@@ -1703,7 +1703,7 @@
             group("row", confirmCombatAction("Restart combat", "Return to round one. Spent charges stay spent.",
                 data => S.restartCombat(data.fight, data.hero)),
             confirmCombatAction("Clear combat", "Return to the encounter picker. You can undo this.",
-                data => S.clearCombat(data.fight))),
+                data => S.clearCombat(data.fight), { disabled: Boolean(fight.heroRollReview) })),
             ...(enemy.targets && editable ? [group("row", ...enemy.targets.map((target, index) =>
                 action(target.name + " · " + target.health + "/" + target.maxHealth + " HP", () =>
                     step("Target " + target.name, state => S.selectTarget(state, index), state => state),

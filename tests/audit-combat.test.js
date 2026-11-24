@@ -321,6 +321,25 @@ test("Flesh Cloud blocks Hunter’s Mark and Blood Tide before the ranged attack
     expect(fight.pending).toEqual([]);
 });
 
+test("Flesh Cloud blocks opening counters and Blight Bark but takes Barbed Bite and ranged bleed damage", () => {
+    const bark = find("codices", "BLIGHT BARK");
+    const character = hero({ passives: ["Moon Limb"], talismans: [find("talismans", "DROWNER’S REMORSE")], codices: [bark] });
+    const fight = start(4, 369, "GRIEVOUS SPAN", character, ["earth"]);
+    expect(fight.enemy.counters).toMatchObject({ drenched: 0, curse: 0, frost: 0 });
+    for (let shot = 1; shot <= 3; shot++) {
+        until(fight, "defend");
+        expect(() => S.useSupply(fight, "codices", 0, dice([]))).toThrow("ranged weapon");
+        expect(fight.supplies.codices[0].uses).toBe(bark.uses);
+        defend(fight, "evade");
+        until(fight, "attack");
+        const before = fight.enemy.health;
+        const result = strike(fight, "BARBED BITE", low);
+        expect(fight.ammo).toBe(3 - shot);
+        expect(fight.enemy.counters.bleed).toBe(shot === 3 ? 0 : shot * 2);
+        expect(fight.enemy.health).toBe(before - (result.before - result.after) - (shot === 3 ? 6 : 0));
+    }
+});
+
 test("Lunation offers both printed rewards after damage and restores the choice on undo", () => {
     const fight = start(2, 492, "LUNAR DANCE");
     until(fight, "defend");
@@ -2526,6 +2545,26 @@ test("Obsidian Ram and Shield Bash use the accepted reroll after Shadow Luck", (
         expect(rerolled.present.hit).toBe(true);
         expect(rerolled.present.attackModifier).toBe(0);
         expect(rerolled.present.enemy.health).toBe(fight.enemy.health);
+    }
+});
+
+test("Rebound can complete a Shield Bash or Obsidian Ram reroll successfully", () => {
+    for (const id of ["shieldBash", "obsidianRam"]) {
+        const base = weapon("SCALED SHIELD");
+        const shield = id === "obsidianRam" ? S.applyAugment(base, "weapon", find("augments", "SIEGEBREAKER")) : base;
+        const fight = start(2, 376, "LION’S LEAP", hero({ agility: 2 }), ["wind"], shield);
+        until(fight, "defend");
+        S.defend(fight, "parry");
+        S.advance(fight, dice([1, 1]));
+        S.rerollDice(fight, [0, 1], dice([1, 1]), id);
+        const rebound = S.reviewSuccessOptions(fight).find(option => option.id === "rebound");
+        const applied = S.transition(S.timeline(fight), "Rebound", state =>
+            S.acceptWithAbility(state, "rebound", dice(id === "obsidianRam" ? [5, 5] : [])));
+        expect(applied.present.hit).toBe(false);
+        expect(applied.present.hero.stamina).toBe(40 - rebound.cost);
+        expect(applied.present.attackModifier).toBe(1);
+        expect(applied.present.enemy.health).toBe(fight.enemy.health - (id === "obsidianRam" ? 6 : 0));
+        expect(S.undo(applied).present).toEqual(fight);
     }
 });
 
