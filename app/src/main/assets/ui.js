@@ -216,7 +216,7 @@
     function heroScreen() {
         const hero = saved.hero;
         const name = field("Name", hero.name);
-        const attrs = ["might", "agility", "will"].map(key => [key, number(key, hero[key], 1, 6)]);
+        const attrs = ["might", "agility", "will"].map(key => [key, number(key, hero[key], 1, Math.max(6, hero[key]))]);
         const conditions = ["health", "stamina", "spirit"].map(key => {
             const max = "max" + key[0].toUpperCase() + key.slice(1);
             return [key, max, number(key === "health" ? "Current health" : key, hero[key]),
@@ -395,7 +395,8 @@
                 }), ...(record.name ? [action("Remove", () => {
                     close();
                     heroChange(hero => hero[key].splice(index, 1));
-                })] : [])];
+                })] : []), ...(record.name && ["inventory", "codices"].includes(key) && !S.isCursedItem(record) ?
+                    [action("Record narrative loss", () => { close(); chooseNarrativeLoss(key, index, record); })] : [])];
             });
         }
         return fold(label + " (" + records.length + ")", ...records.map((record, index) =>
@@ -408,12 +409,67 @@
                         [action("Transcribe", () => chooseCodexToCopy(index), { disabled: activeFight || !saved.hero.codices.length || saved.hero.codices.length >= 6 })] : []),
                     ...(key === "inventory" && record.preservedAugment ?
                         [action("Bind augment", () => chooseAugment(index), { disabled: activeFight })] : []),
+                    ...(key === "inventory" && S.normalize(record.name) === "brotula roe" && record.uses ?
+                        [action("Use for an Insight check", () => useStoryGear("Brotula Roe · Insight for this check",
+                            hero => S.useBrotulaRoe(hero, index)), { disabled: activeFight })] : []),
+                    ...(key === "inventory" && S.normalize(record.name) === "everbright gems" ?
+                        [action("Trade Everbright Gems", () => chooseGlamourTrade(index), { disabled: activeFight })] : []),
                     ...((key === "stash" || (key === "inventory" && !S.isCursedItem(record))) ?
                         [action(key === "inventory" ? "Stash" : "Carry", () => heroChange(hero => {
                         const destination = key === "inventory" ? "stash" : "inventory";
                         (hero[destination] ??= []).push(hero[key].splice(index, 1)[0]);
                     }), { disabled: activeFight || (key === "stash" && saved.hero.inventory.length >= 12) })] : []))),
         action("Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) }));
+    }
+
+    function storyGearState(hero, label = "") {
+        return { label, inventory: S.copy(hero.inventory), codices: S.copy(hero.codices), echoHoldingUsed: Boolean(hero.echoHoldingUsed) };
+    }
+
+    function useStoryGear(label, change) {
+        heroChange((hero, data) => {
+            const history = S.timeline(storyGearState(hero));
+            change(hero);
+            data.storyGear = S.transition(history, label, state => Object.assign(state, storyGearState(hero, label)));
+        });
+    }
+
+    function chooseNarrativeLoss(key, index, record) {
+        modal("Narrative loss · " + record.name, close => {
+            const choose = keep => {
+                const label = (keep ? "Echo of Holding · Kept " : "Lost ") + record.name;
+                useStoryGear(label, hero => S.narrativeLoss(hero, key, index, keep));
+                close();
+            };
+            return [action("Lose " + record.name, () => choose(false)),
+                ...(S.canEchoHolding(saved.hero) ? [action("Use Echo of Holding to keep it", () => choose(true))] : [])];
+        });
+    }
+
+    function chooseGlamourTrade(index) {
+        modal("Trade Everbright Gems", close => {
+            const value = number("Barter value of the item you’re receiving", 0);
+            return [node("p", "The gems cover that item’s full barter value. Record the item you received in Gear."),
+                form([value.element], "Record payment", () => {
+                    useStoryGear("Everbright Gems · Paid " + value.get() + " barter", hero => S.redeemFoolsGlamour(hero, index, value.get()));
+                    close();
+                })];
+        });
+    }
+
+    function storyGearPanel() {
+        const history = saved.storyGear;
+        if (!history) return null;
+        const change = move => heroChange((hero, data) => {
+            const current = storyGearState(hero, history.present.label);
+            if (JSON.stringify(current) !== JSON.stringify(history.present)) throw Error("Gear has changed since this book action.");
+            const next = move(history);
+            for (const key of ["inventory", "codices", "echoHoldingUsed"]) hero[key] = S.copy(next.present[key]);
+            data.storyGear = next;
+        });
+        return section("Last book item action", node("p", history.present.label || "Undone"),
+            ...(history.past.length ? [action("Undo book item action", () => change(S.undo))] : []),
+            ...(history.future.length ? [action("Redo book item action", () => change(S.redo))] : []));
     }
 
     function chooseCodexToCopy(itemIndex) {
@@ -541,7 +597,8 @@
             listEditor("Stash", "stash", inventoryFields, r => r.name, undefined, "Find item to store"),
             listEditor("Codices", "codices", [["name", "Name"], ["uses", "Uses", true], ["elements", "Elements"], ["notes", "Effect"]], r => r.name, 6, "Find codex"),
             listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], r => r.name, undefined, "Find invocation"),
-            section("Augments", action("Apply augment", () => chooseAugment())));
+            section("Augments", action("Apply augment", () => chooseAugment())),
+            ...[storyGearPanel()].filter(Boolean));
     }
 
     function chooseAugment(preservedIndex) {
@@ -636,7 +693,10 @@
             ["achievements", "Achievements"], ["passives", "Passive abilities"]]) {
             const current = hero[key];
             const mindDrench = value => key === "passives" && S.normalize(value) === "mind drench";
-            const remove = value => heroChange(h => { h[key] = h[key].filter(item => item !== value); });
+            const remove = value => heroChange(h => {
+                if (key === "passives") S.removePassive(h, value);
+                else h[key] = h[key].filter(item => item !== value);
+            });
             root.append(fold(name + " (" + current.length + ")", ...current.map(value =>
                 key === "passives" ? group("row", abilityLink(value),
                     ...(mindDrench(value) ? [node("small", "Apply Bitter Legacy to a weapon in Gear to use Mind Drench.")] : []),
@@ -645,11 +705,23 @@
                 const container = group("stack");
                 const add = value => {
                     if (!value || current.includes(value)) return;
-                    if (mindDrench(value)) throw Error("Apply Bitter Legacy to a weapon in Gear to use Mind Drench.");
+                    const choices = key === "passives" ? S.passiveTalentChoices(saved.hero, value) : [];
+                    if (choices.length) {
+                        close();
+                        return modal("Choose a talent granted by " + value, dismiss => choices.map(talent =>
+                            action(talent, () => {
+                                heroChange(h => S.recordPassive(h, value, talent));
+                                dismiss();
+                            })));
+                    }
+                    heroChange(h => {
+                        if (key === "passives") S.recordPassive(h, value);
+                        else h[key].push(value);
+                    });
                     close();
-                    heroChange(h => h[key].push(value));
                 };
-                picker(() => (catalog.checklists[key] ?? []).filter(value => !current.includes(value) && !mindDrench(value)).map(name => ({ name })),
+                picker(() => (catalog.checklists[key] ?? []).filter(value =>
+                    !(key === "passives" ? S.hasPassive(saved.hero, value) : current.includes(value)) && !mindDrench(value)).map(name => ({ name })),
                     "Search", item => add(item.name), container, () => "")();
                 const custom = field("Custom name");
                 return [container, form([custom.element], "Add custom", () => add(custom.get()))];
@@ -738,9 +810,18 @@
             node("p", (challenge.automatic ? challenge.automatic + " · Automatic success" :
                 formatRoll(challenge.result) + (challenge.result.total >= challenge.target ? " · Success" : " · Failure")) +
                 " · Target " + challenge.target),
-            group("row", ...S.challengeOptions(saved.hero, challenge).map(option =>
-                action(option.label, () => changeChallenge((current, hero) =>
-                    S.transition(current, option.label, state => S.helpChallenge(state, hero, option.id))))),
+            group("row", ...S.challengeOptions(saved.hero, challenge).map(option => action(option.label, () => {
+                const apply = indices => changeChallenge((current, hero) =>
+                    S.transition(current, option.label, state => S.helpChallenge(state, hero, option.id, indices)));
+                if (!option.reroll) return apply();
+                modal(option.label, close => {
+                    const fields = challenge.result.dice.map((die, index) => check("Reroll die " + (index + 1) + " (" + die + ")"));
+                    return [form(fields.map(field => field.element), "Reroll selected dice", () => {
+                        apply(fields.flatMap((field, index) => field.get() ? [index] : []));
+                        close();
+                    })];
+                });
+            })),
                 ...(history.past.length ? [action("Undo challenge ability", () => changeChallenge(S.undo))] : []),
                 ...(history.future.length ? [action("Redo challenge ability", () => changeChallenge(S.redo))] : [])));
         root.append(section("Dice roller", group("row", ...["1d3", "1d6", "2d6"].map(dice =>
@@ -850,6 +931,8 @@
             const enemyHealth = enemy.needsHealth ? number("Enemy current health", "", 1) : null;
             const warSuit = enemy.book === 4 && enemy.entry === 419 ? check("Spanish war-suit activated (section 228)") : null;
             const stingroot = enemy.book === 3 && enemy.entry === 498 ? check("Used the Stingroot Poultice") : null;
+            const spiritTalk = enemy.book === 3 && S.hasPassive(hero, "Spirit Talk") ?
+                check("Spirit Talk · Fighting in Serpent’s Causeway or Fallen Palace") : null;
             const armourPreview = node("p");
             const showArmour = () => {
                 const bonus = S.loadoutArmour(loadout());
@@ -868,11 +951,12 @@
                 ...(enemy.page ? [node("small", "Book " + enemy.book + " · Entry " + (enemy.entry ?? "?") + " · PDF page " + enemy.page)] : []),
                 enemyAttackTable(enemy),
                 ...(enemy.review ? [node("p", "This entry has special rules. Check the book and apply any custom effects during the fight."), confirm.element] : []),
-                form([...[enemyHealth, warSuit, stingroot].filter(Boolean).map(input => input.element), main.element, off.element, offAction.element], "Start combat", () => {
+                form([...[enemyHealth, warSuit, stingroot, spiritTalk].filter(Boolean).map(input => input.element),
+                    main.element, off.element, offAction.element], "Start combat", () => {
                     if (enemy.review && !confirm.get()) throw Error("Review the encounter’s special rules first.");
                     const opponent = enemyHealth ? { ...enemy, health: enemyHealth.get() } : enemy;
                     const start = S.start({ ...hero, weapons: hero.weapons.map(weaponWithPrint) }, opponent, loadout(), [], offAction.get(), catalog.talismans,
-                        { warSuit: warSuit?.get(), stingroot: stingroot?.get() });
+                        { warSuit: warSuit?.get(), stingroot: stingroot?.get(), spiritTalk: spiritTalk?.get() });
                     close();
                     attackTableOpen = false;
                     update(data => { data.fight = S.transition(S.timeline(null), "Start combat", state => Object.assign(state, start)); });

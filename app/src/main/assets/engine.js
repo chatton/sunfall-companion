@@ -80,14 +80,26 @@
         if (!hero.echoKnowingUsed && hero.passives.some(value => normalize(value) === "echo of knowing")) {
             options.push({ id: "echo", label: "Echo of Knowing · Succeed automatically", automatic: true });
         }
+        if (challenge.attribute === "will" && !challenge.divinerUsed && hasPassive(hero, "Glyph: Diviner")) {
+            options.push({ id: "diviner", label: "Glyph of the Diviner · Reroll dice", reroll: true });
+        }
         return options;
     }
 
-    function helpChallenge(challenge, hero, id) {
+    function helpChallenge(challenge, hero, id, indices = [], random = Math.random) {
         const option = challengeOptions(hero, challenge).find(value => value.id === id);
         if (!option) throw Error("That challenge ability is unavailable.");
         if (JSON.stringify(hero.inventory) !== JSON.stringify(challenge.inventory) ||
             Boolean(hero.echoKnowingUsed) !== challenge.echoKnowingUsed) throw Error("The hero’s supplies changed. Roll a new challenge.");
+        if (option.reroll) {
+            if (!indices.length || indices.length !== new Set(indices).size || indices.some(index => index !== 0 && index !== 1)) {
+                throw Error("Choose one or both challenge dice.");
+            }
+            for (const index of indices) challenge.result.dice[index] = roll("1d6", random).total;
+            challenge.result.total = challenge.result.dice.reduce((sum, die) => sum + die, challenge.result.modifier);
+            challenge.divinerUsed = true;
+            return;
+        }
         if (option.automatic) challenge.automatic = option.label.split(" · ")[0];
         else {
             challenge.result.modifier += 2;
@@ -198,7 +210,7 @@
             bonus: fight => strikeTarget(fight).conditions.curse ? 1 : 0 },
         "DOUBLE JAB": { cost: 2, extraDie: true },
         "RELENTLESS STAGGER": { cost: 2, accuracy: 1, effect: fight => {
-            if (fight.repositionedRound === fight.round - 1) defencePenalty(fight, -2, ["parry"]);
+            if (fight.repositionedRound === fight.round - 1) fight.relentlessStaggerRound = fight.round + 1;
         } },
         "MIDNIGHT KISS": { cost: 3, reroll: "midnightKiss", effect: fight => strikeCounters(fight, "bleed", 1) },
         "POISON LASH": { cost: 4, resource: "spirit", reroll: "poisonLash",
@@ -573,8 +585,60 @@
             ...equippedActions(fight)].some(item => hasPrintedTrait(item, name));
     }
 
+    const glyphNames = {
+        "glyph of the adept": "glyph adept", "glyph of the diviner": "glyph diviner", "glyph of the stalker": "glyph stalker",
+        "glyph of the tides": "glyph tides", "glyph of the worker": "glyph worker", "master glyph of the predator": "m glyph predator",
+        "master glyph of reflection": "m glyph reflection", "master glyph of sacred wisdom": "m glyph wisdom"
+    };
+
+    function passiveKey(name) {
+        const key = normalize(name);
+        return glyphNames[key] ?? key;
+    }
+
+    function hasPassive(hero, name) {
+        return hero.passives?.some(value => passiveKey(value) === passiveKey(name));
+    }
+
     function passive(fight, name) {
-        return !fight.warSuit && fight.passives?.some(value => normalize(value) === normalize(name));
+        return !fight.warSuit && hasPassive(fight, name);
+    }
+
+    const permanentPassives = {
+        "glyph worker": { resource: "stamina", amount: 1, max: "maxStamina", talent: "Forager" },
+        "glyph diviner": { talent: "Insight" },
+        "m glyph predator": { resource: "stamina", amount: 1, max: "maxStamina" },
+        "m glyph reflection": { choices: ["Forager", "Insight", "Pictography"] },
+        "m glyph wisdom": { resource: "will", amount: 1 },
+        "moon limb": { resource: "spirit", amount: 1, max: "maxSpirit" },
+        "scar of sacrifice": { resource: "health", amount: 2, max: "maxHealth" }
+    };
+
+    function passiveTalentChoices(hero, name) {
+        const key = passiveKey(name);
+        return hero.passiveAcquisitions?.includes(key) || hasPassive(hero, name) ? [] : permanentPassives[key]?.choices ?? [];
+    }
+
+    function recordPassive(hero, name, talent) {
+        const key = passiveKey(name);
+        if (key === "mind drench") throw Error("Apply Bitter Legacy to a weapon in Gear to use Mind Drench.");
+        if (hasPassive(hero, name)) return;
+        const rule = permanentPassives[key];
+        if (rule && !hero.passiveAcquisitions?.includes(key)) {
+            if (rule.choices && !rule.choices.includes(talent)) throw Error("Choose a talent granted by this passive.");
+            if (rule.resource) hero[rule.resource] += rule.amount;
+            if (rule.max) hero[rule.max] += rule.amount;
+            const gained = rule.choices ? talent : rule.talent;
+            if (gained && !hero.talents.includes(gained)) hero.talents.push(gained);
+            (hero.passiveAcquisitions ??= []).push(key);
+        }
+        hero.passives.push(name);
+    }
+
+    function removePassive(hero, name) {
+        const key = passiveKey(name);
+        if (permanentPassives[key] && !hero.passiveAcquisitions?.includes(key)) (hero.passiveAcquisitions ??= []).push(key);
+        hero.passives = hero.passives.filter(value => passiveKey(value) !== key);
     }
 
     function faceReplacements(fight, dice) {
@@ -871,6 +935,34 @@
         if (!--item.uses) hero.inventory.splice(itemIndex, 1);
     }
 
+    function canEchoHolding(hero) {
+        return !hero.echoHoldingUsed && hasPassive(hero, "Echo of Holding");
+    }
+
+    function narrativeLoss(hero, key, index, saveItem = false) {
+        if (!["inventory", "codices"].includes(key) || !hero[key][index]) throw Error("Choose a carried item or codex.");
+        if (isCursedItem(hero[key][index])) throw Error("The Sorcerer’s Tear cannot be removed.");
+        if (saveItem) {
+            if (!canEchoHolding(hero)) throw Error("Echo of Holding has already been used or is unavailable.");
+            hero.echoHoldingUsed = true;
+        } else hero[key].splice(index, 1);
+    }
+
+    function useBrotulaRoe(hero, index) {
+        const item = hero.inventory[index];
+        if (!item?.uses || normalize(item.name) !== "brotula roe") throw Error("Choose carried Brotula Roe with a charge.");
+        if (!--item.uses) hero.inventory.splice(index, 1);
+    }
+
+    function redeemFoolsGlamour(hero, index, value) {
+        const item = hero.inventory[index];
+        if (!item || normalize(item.name) !== "everbright gems" || !Number.isInteger(value) || value < 0) {
+            throw Error("Choose carried Everbright Gems and enter the printed barter value.");
+        }
+        hero.inventory.splice(index, 1);
+        return value;
+    }
+
     function isTalisman(item, catalog = []) {
         if (!item) return false;
         if (item.gearType) return item.gearType === "talisman";
@@ -1113,6 +1205,7 @@
             keywords: [...hero.keywords], talents: effectiveTalents(hero), passives: [...hero.passives], special: [...hero.special],
             attachment: hero.attachment, attrition: hero.attrition ?? 0
         };
+        if (enemy.book === 3 && scene.spiritTalk && hasPassive(hero, "Spirit Talk")) fight.spiritTalk = true;
         if (fight.loadout.some(item => item?.kind === "PISTOL")) {
             const equipped = new Set(fight.loadout.filter(item => item?.kind === "PISTOL").map(weaponIdentity));
             fight.reservePistols = copy(hero.weapons.filter(item => item.kind === "PISTOL" && !equipped.has(weaponIdentity(item))));
@@ -1528,11 +1621,11 @@
         "GLACIAL STONE": { cost: 3, enchant: "frostEdge", beforeCombat: true },
         "WHISPERS OF ASH": { cost: 2, cinderDash: true },
         "ROTTED BARK": { cost: 3, armour: [2, 4] }, "FLAKING CHARM": { cost: 3, armour: [2, 4] },
-        "TANNED ROCKHIDE": { cost: 5, armour: [4, 8] }, "BLACKENED COPAL": { cost: 3, cleanse: "lightning" },
+        "TANNED ROCKHIDE": { cost: 4, armour: [4, 8] }, "BLACKENED COPAL": { cost: 3, cleanse: "lightning" },
         "BLIGHT BARK": { cost: 3, armour: [4, 4], bleed: 2, once: true },
         "BRANDED PINE": { cost: 3, ammo: "1d3", once: true },
-        "OBSIDIAN VERSE": { cost: 3, parry: true, bleed: 1 },
-        "DEEP STRATUM": { cost: 3, strike: true, armourDebuff: 2 },
+        "OBSIDIAN VERSE": { cost: 3, parry: true, bleed: 1, once: true },
+        "DEEP STRATUM": { cost: 3, strike: true, armourDebuff: 2, once: true },
         "TATTERED SKIN": stormClaw,
         "SWIFT WILDS": stormClaw,
         "FROG-SPIT LEATHER": { cost: 2, strike: true, dice: "1d6", automatic: true, venom: 2, bypass: true },
@@ -1588,12 +1681,14 @@
 
         const elements = spell.elements ?? parseElements(item.elements);
         const free = !options.freeCast && equippedTrait(fight, "BRIGHT SPARK") && !fight.usages.brightSpark;
-        const discounted = spell.cost - (fight.serpentTongue ? 2 : 0) - Number(Boolean(passive(fight, "Glyph: Adept")));
+        const glyphDiscount = Number(Boolean(passive(fight, "Glyph: Adept"))) + Number(Boolean(passive(fight, "M Glyph: Wisdom")));
+        const discounted = spell.cost - (fight.serpentTongue ? 2 : 0) - glyphDiscount;
         const baseCost = options.freeCast || free ? 0 : Math.max(1, discounted);
         if (spell.strike) {
             if (isEncounter(fight, 4, 369)) throw Error("Only the equipped ranged weapon can damage this opponent.");
             const name = gearTraits(item).find(trait => !trait.name.startsWith("("))?.name ?? item.name;
             strike(fight, { ...spell, codexSpell: true, cost: baseCost, attribute: "will", resource: "spirit", name, elements });
+            if (spell.once) fight.usages[item.name] = { count: 1, round: fight.round };
             if (free) fight.usages.brightSpark = { count: 1, round: fight.round };
             delete fight.serpentTongue;
             return true;
@@ -1613,7 +1708,7 @@
             fight.pending = fight.pending.filter(pending => pending.kind !== "threshold" || pending.side !== "hero" || pending.status !== spell.cleanse);
         }
         if (spell.ammo) fight.ammo += roll(spell.ammo, random).total;
-        if (spell.windEvade) fight.windEvade = fight.round;
+        if (spell.windEvade) castWindRush(fight);
         if (spell.haste) fight.hasteRound = fight.round;
         if (spell.reduce) fight.codexDamageReduction = { round: fight.round, amount: spell.reduce, minimum: spell.minimum ?? 0 };
         if (spell.retaliate) damage(fight, "enemy", roll(spell.retaliate, random).total, true);
@@ -1654,8 +1749,9 @@
     }
 
     function canInvoke(fight) {
-        return !fight.warSuit && fight.round === 1 && fight.phase === "roundStart" &&
-            !(fight.invocationUsed ?? Boolean(fight.elements.length));
+        const count = fight.invocationCount ?? Number(fight.invocationUsed ?? Boolean(fight.elements.length));
+        return !fight.warSuit && fight.round === 1 && fight.phase === "roundStart" && !fight.openingTraits &&
+            count < (fight.spiritTalk ? 2 : 1);
     }
 
     const invocationSupplies = {
@@ -1671,7 +1767,7 @@
     }
 
     function invoke(fight, invocation, random = Math.random, supplyIndex) {
-        if (!canInvoke(fight)) throw Error("You can use one invocation before the first round.");
+        if (!canInvoke(fight)) throw Error("The pre-combat invocation limit has been reached.");
         const elements = parseElements(invocation.elements);
         if (!elements.length) {
             throw Error("Set this invocation’s elements in Gear before using it.");
@@ -1680,17 +1776,19 @@
             const supply = invocationSupplyOptions(fight).find(item => item.index === supplyIndex);
             if (!supply) throw Error("Choose an available invocation item.");
             const item = fight.supplies.inventory[supplyIndex];
-            if (item.uses > 0 && !--item.uses) fight.supplies.inventory.splice(supplyIndex, 1);
+            if (item.uses > 0 && !(equippedTrait(fight, "SCAVENGE") && roll("1d6", random).total === 6) &&
+                !--item.uses) fight.supplies.inventory.splice(supplyIndex, 1);
             elements.push(...supply.elements);
             if (supply.name.toUpperCase() === "GOLDEN BOUGH" && !fight.pending.some(effect => effect.kind === "spiritRoots")) {
                 fight.pending.push({ kind: "spiritRoots" });
             }
         }
+        fight.invocationCount = (fight.invocationCount ?? Number(fight.invocationUsed ?? Boolean(fight.elements.length))) + 1;
         fight.invocationUsed = true;
-        fight.invocationName = invocation.name;
-        applyInvocationElements(fight, elements);
+        fight.invocationName = fight.invocationName ? fight.invocationName + " + " + invocation.name : invocation.name;
+        const invoked = applyInvocationElements(fight, elements);
         if (passive(fight, "Shattered Soul")) {
-            const loss = fight.elements.filter(() => roll("1d6", random).total <= 2).length;
+            const loss = invoked.filter(() => roll("1d6", random).total <= 2).length;
             if (loss) damage(fight, "hero", loss, true);
         }
         if (normalize(invocation.name) === "invocation of the blood tide" && passive(fight, "Blood Tide")) {
@@ -1703,10 +1801,11 @@
         const added = [...elements];
         if (passive(fight, "Gloom Shade")) added.push("dark");
         if (passive(fight, "Ash Limb")) added.push("fire");
-        if (passive(fight, "Glyph: Tides")) added.push("water");
+        if (passive(fight, "Glyph: Tides") || passive(fight, "M Glyph: Reflection")) added.push("water");
         if (passive(fight, "Spirit Roots") || equippedTrait(fight, "HEARTWOOD")) added.push("earth", "water");
         if (equippedTrait(fight, "SILENT FLOW")) added.push("water");
         fight.elements = [...new Set([...fight.elements, ...added])];
+        return [...new Set(added)];
     }
 
     function switchWeapon(fight, choice) {
@@ -1728,6 +1827,11 @@
             fight.ammo = choice.ammo ?? 0;
         }
         fight.ranged = choice ? fight.rangedChoice : null;
+    }
+
+    function castWindRush(fight) {
+        fight.windEvade = fight.round;
+        fight.lastWindRush = fight.round;
     }
 
     function setRoll(fight, expression, bonus, random) {
@@ -2030,7 +2134,7 @@
         }
         if (ability.lastingArmour) fight.gearArmour = (fight.gearArmour ?? 0) + ability.lastingArmour;
         if (ability.negate) fight.ignoreEnemyDamageRound = fight.round;
-        if (ability.evade) fight.windEvade = fight.round;
+        if (ability.evade) castWindRush(fight);
         if (ability.attack) fight.warCryRound = fight.round;
         if (ability.absorb) fight.fallenHalo = ability.absorb;
         if (ability.reduce) fight.gearDamageReduction = { round: fight.round, amount: ability.reduce, minimum: id === "rippleGuard" ? 1 : 0 };
@@ -3504,7 +3608,6 @@
             delete fight.windEvade;
             if (!fight.hit && !isEncounter(fight, 4, 369)) {
                 damage(fight, "enemy", roll("2d3", random).total, true);
-                fight.lastWindRush = fight.round;
             }
         }
         const checks = fight.response === "evade" && currentAttack(fight).evadeChecks;
@@ -3556,6 +3659,11 @@
         return cost ? Math.max(1, cost - Number(Boolean(heartwood)) - Number(Boolean(tides))) : cost;
     }
 
+    function hasFreeGlyphMove(fight) {
+        return !fight.surprise && !fight.usages.glyphStalker &&
+            (passive(fight, "Glyph: Stalker") || passive(fight, "M Glyph: Predator"));
+    }
+
     function strikeCosts(fight, action) {
         const costs = fight.surprise ? {} : { ...(action.costs ?? (action.cost ? { [action.resource]: action.cost } : {})) };
         if (action.rule === "CELESTIAL SCARS" && action.sacrificeElement && costs.spirit) costs.spirit = 2;
@@ -3568,7 +3676,7 @@
                 if (costs[resource]) costs[resource] = Math.max(1, costs[resource] - 2);
             }
         }
-        if (costs.stamina && passive(fight, "Glyph: Stalker") && !fight.usages.glyphStalker) delete costs.stamina;
+        if (costs.stamina && hasFreeGlyphMove(fight)) delete costs.stamina;
         if (costs.stamina && fight.windSurge) costs.stamina = Math.max(0, costs.stamina - 1);
         if (action.echoed) delete costs.spirit;
         if (costs.spirit) costs.spirit = spiritCost(fight, costs.spirit, action.elements);
@@ -3641,8 +3749,9 @@
             fight.echoSpell = { action: echo, round: fight.round, surprise: Boolean(fight.surprise) };
         }
         if (action.sacrificeElement) fight.elements = fight.elements.filter(element => element !== action.sacrificeElement);
-        if (action.resource === "stamina" && (action.cost || action.costs?.stamina) && passive(fight, "Glyph: Stalker") &&
-            !fight.usages.glyphStalker) fight.usages.glyphStalker = { count: 1, round: fight.round };
+        if (hasFreeGlyphMove(fight) && (action.costs?.stamina || (action.resource === "stamina" && action.cost))) {
+            fight.usages.glyphStalker = { count: 1, round: fight.round };
+        }
         if (action.ferocity) fight.usages.ferocity = { count: 1, round: fight.round };
         if (action.id) fight.usages[action.id] = { count: (fight.usages[action.id]?.count ?? 0) + 1, round: fight.round };
         if (fight.graveMomentum && fight.elements.includes("dark")) fight.graveMomentum--;
@@ -3888,6 +3997,7 @@
                 if (leap) delete fight.shadowLeapRound;
                 const reactionBonus = checkBonus + (leap ? 2 : 0) + Number(fight.tidalPoolRound === fight.round) +
                     Number(fight.splinteredWebRound === fight.round) +
+                    (fight.response === "parry" && fight.relentlessStaggerRound === fight.round ? 2 : 0) +
                     (fight.response === "parry" && fight.twinStrikeAttempt === fight.round ? 2 : 0) + (fight.futureDefenceBonus ?? 0);
                 delete fight.futureDefenceBonus;
                 fight.lastRoll.modifier += reactionBonus;
@@ -4132,8 +4242,8 @@
     }
 
     function findAbility(definitions, name, source = {}) {
-        const key = normalize(name.split(" (")[0].split(" · ")[0]);
-        const matches = definitions.filter(rule => normalize(rule.name) === key);
+        const key = passiveKey(name.split(" (")[0].split(" · ")[0]);
+        const matches = definitions.filter(rule => passiveKey(rule.name) === key);
         return matches.find(rule => rule.book === source.book && rule.entry === source.entry && rule.page === source.page) ??
             (source.entry != null ? matches.find(rule => rule.book === source.book && rule.entry === source.entry) : undefined) ??
             matches.find(rule => rule.book === source.book && rule.page === source.page) ??
@@ -4226,7 +4336,8 @@
         talismanHealthBonus, loadoutArmour, gearTraits,
         canInvoke, invoke, invocationSupplyOptions, canCinderDash, gearAbilities, gearSelections, useGearAbility, combatHealthMax, parseElements, missingElements, enemyAbility, enemyRuleMatches, enemyRuleHandled,
         removeEncounterElement, selectTarget, useSupply, supplyBlockedReason, supplyEffects, supplyTargets, targetOf, syncEnemyHealth, applyAugment, augmentEffect,
-        preserveAugment, bindAugment,
+        preserveAugment, bindAugment, hasPassive, recordPassive, removePassive, passiveTalentChoices,
+        canEchoHolding, narrativeLoss, useBrotulaRoe, redeemFoolsGlamour,
         startTlachtli, tlachtliRoll, tlachtliReroll, tlachtliResolve, dispelEcho, isPersistent, codexSpell, canSpellbind, frostEdgeWeapons,
         savageCounter, useSavageCounter, matadorCounter, useMatadorCounter, canElementalFlux, elementalFlux, canClaimChippedWealth, claimChippedWealth, endStrike, rerollDice, reviewRerollOptions, chooseCarapace, removeEnemyCounter, combatEnded,
         clearCombat, restartCombat, restoreClearedCombat, isTalisman, moveTalisman, damagePools, damageDiceOptions, damageAddons, useDamageAddon, damageReviewOptions, damageDecision, canSunkenEcho, useSunkenEcho,

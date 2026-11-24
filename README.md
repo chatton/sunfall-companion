@@ -71,9 +71,15 @@ The four local v1.0 PDFs are the rules reference. The catalog indexes all 418 gl
 | Book 1 Becoming Broken, Book 4 §§335 and 407 | Beyond the Grave and Shadow Luck can change a die before Broken damage is applied. The Spirit restored by the replacement carries through the round's recovery. |
 | Book 3 §248 and glossary PDF p. 200 | Artificer Arm uses the acquisition section's loadout restrictions. The glossary additionally bars two-handed weapons. The printed reduction applies when a source would deal exactly one bleed counter. |
 | Book 4 §48 | The Sorcerer's Tear stays carried and supplies Cursed Eye directly. A legacy passive-only save still gets the same combat effect. |
+| Book 2 §§63, 112, 129, 212, 500 and Book 4 §§189, 202, 395 | The Journal recognises the printed glyph names and Hero Sheet abbreviations. Acquisition applies permanent stats and talents once. Existing passive records retain their current stats. Stalker and Predator share the discount on the first stamina-costing combat move. Adept and Sacred Wisdom discounts combine, with a minimum codex cost of 1 Spirit. |
+| Book 3 §§120, 230 and Book 4 §74 | Spirit Talk's second invocation is available before combat when the player confirms the jungle-city setting. Moon Limb and Scar of Sacrifice apply their permanent stat changes when newly recorded. |
+| Book 2 §15 and Book 4 §§180, 439 | Gear records a Brotula Roe charge for a single Insight check, a trade using Everbright Gems at the received item's printed barter value, and an optional use of Echo of Holding on a selected narrative loss. The player follows the resulting book branch or records the received item in Gear. |
+| Book 1 §53 and glossary PDF pp. 192, 194, and Book 2 §173 | Titan's Heart pays 5 Spirit for Mountain Skin. Tanned Rockhide pays 4. Book 1's two different costs remain indexed by page. |
+| Book 2 §409 | Staff of Lament retains Night Shards' printed 4d3 despite its five-or-six trigger. A die replacement can produce a qualifying face. |
+| Book 1 §§174, 291, Book 2 §312, and Book 4 glossary PDF p. 195 | Storm Claw and Celestial Cyclone check whether Wind Rush was cast last round. The evade can fail and still qualify, while Wind Rush's own retaliation requires success. |
 
 ### Remaining coverage
 
 [The open audit inventory](docs/combat-audit-gaps.tsv) lists remaining armour and talisman traits, inventory rules, codices, passives, augment effects, and printed variants that still need source checks. The independent audit indexed 139 encounters, 573 attack rows, and 350 notes. Encounter row and note counts do not establish correct behavior across every encounter and equipment combination. The six multi-round regression scenarios give execution evidence for the named interactions above.
 
-Fool's Glamour is a barter rule. Echo of Holding applies to narrative inventory loss. Chipped Wealth offers an optional gemstone worth 3 barter after victory, provided the pack has space. Entries with no printed charge can still have passive combat behavior, such as First Strike on the carried Scaled Sheathe.
+Chipped Wealth offers an optional gemstone worth 3 barter after victory, provided the pack has space. Entries with no printed charge can still have passive combat behavior, such as First Strike on the carried Scaled Sheathe.

@@ -26,6 +26,8 @@
             (hero.stash == null || list(hero.stash, gear)) && (hero.attrition == null || nonnegative(hero.attrition)) &&
             (hero.echoStillnessUsed == null || typeof hero.echoStillnessUsed === "boolean") &&
             (hero.echoKnowingUsed == null || typeof hero.echoKnowingUsed === "boolean") &&
+            (hero.echoHoldingUsed == null || typeof hero.echoHoldingUsed === "boolean") &&
+            (hero.passiveAcquisitions == null || list(hero.passiveAcquisitions, string)) &&
             (hero.armourItem == null || gear(hero.armourItem));
     }
 
@@ -67,8 +69,14 @@
         return record(challenge) && ["might", "agility", "will"].includes(challenge.attribute) &&
             Number.isInteger(challenge.target) && challenge.target >= 1 && list(challenge.inventory, gear) &&
             typeof challenge.echoKnowingUsed === "boolean" && (challenge.automatic == null || string(challenge.automatic)) &&
+            (challenge.divinerUsed == null || typeof challenge.divinerUsed === "boolean") &&
             record(challenge.result) && Number.isInteger(challenge.result.modifier) && Number.isInteger(challenge.result.total) &&
             list(challenge.result.dice, value => Number.isInteger(value) && value >= 1 && value <= 6) && challenge.result.dice.length === 2;
+    }
+
+    function storyGearState(state) {
+        return record(state) && string(state.label) && list(state.inventory, gear) && list(state.codices, gear) &&
+            typeof state.echoHoldingUsed === "boolean";
     }
 
     function encode(state) {
@@ -88,7 +96,8 @@
         }
         const state = file.format === format ? file.state : file;
         if (!record(state) || !validHero(state.hero) || (state.fight !== null && !validHistory(state.fight, combatState)) ||
-            (state.challenge != null && !validHistory(state.challenge, challengeState))) {
+            (state.challenge != null && !validHistory(state.challenge, challengeState)) ||
+            (state.storyGear != null && !validHistory(state.storyGear, storyGearState))) {
             throw Error("This file does not contain a complete Sunfall save.");
         }
         return state;

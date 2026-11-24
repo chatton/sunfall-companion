@@ -65,8 +65,7 @@ def nearest(line, center):
     return value if abs(start + len(value) / 2 - center) <= 20 else ""
 
 
-def gear_card(lines, index, start, label, book, page, entry):
-    match = GEAR.fullmatch(label)
+def gear_card(lines, index, start, label, book, page, entry, match):
     center = start + len(label) / 2
     name = nearest(lines[index - 1], center)
     if not name or not name.isupper():
@@ -113,15 +112,31 @@ def places(lines, index, book, page):
         yield dict(name=name, book=book, entry=int(match[2]), page=page)
 
 
-def ability_rule(lines, index, match, book, page, entry):
+def ability_match(line):
+    return ABILITY.fullmatch(re.sub(r"^(\s*Spirit Talk):", r"\1 (-):", line))
+
+
+def ability_rule(lines, index, match, book, page, entry, next_lines):
     name, cost, text = match.groups()
     parts = [text.strip()]
-    for line in lines[index + 1:index + 10]:
+    end = index + 1
+    for line in lines[end:index + 10]:
         value = line.strip()
-        if (not value or ABILITY.fullmatch(line) or value.isupper() or
+        if (not value or ability_match(line) or value.isupper() or
                 re.match(r"@|\d+$|If you are victorious|Otherwise, you may repeat", value)):
             break
         parts.append(value)
+        end += 1
+    if not parts[-1].endswith((".", "!", "?", ")")) and all(
+            not line.strip() or re.match(r"\s*(?:BOOK \d|RULES SECTION)", line) for line in lines[end:]):
+        following = iter(line.strip() for line in next_lines)
+        first = next((line for line in following if line), "")
+        if first and first[0].islower():
+            parts.append(first)
+            for value in following:
+                if not value or value.isupper() or ability_match(value):
+                    break
+                parts.append(value)
     return dict(name=name, cost=cost, text=" ".join(parts), book=book, page=page, entry=entry)
 
 
@@ -271,12 +286,16 @@ def extract(pages, book, sheet, result):
                     if item:
                         result["weapons"].append(item)
                 if index and (match := GEAR.fullmatch(label)):
-                    item = gear_card(lines, index, start, label, book, page, entry)
+                    item = gear_card(lines, index, start, label, book, page, entry, match)
                     if item:
                         key = GEAR_CLASSES.get(match[1], "inventory")
                         if item["name"] == "CRIMSON SCALE" and item["uses"]:
                             key = "inventory"
                         result[key].append(item)
+                if index and book == 3 and entry == 490 and label == "TALISMAN":
+                    item = gear_card(lines, index, start, label, book, page, entry, GEAR.fullmatch("TYPE: TALISMAN"))
+                    if item:
+                        result["bareTalismans"].append(item)
             if INVOCATION.fullmatch(line.strip()):
                 name = line.strip()
                 result["invocations"].append(dict(name=name, book=book, entry=entry, page=page,
@@ -287,8 +306,8 @@ def extract(pages, book, sheet, result):
                                          for value in lines[index + 1:]):
                     found = list(places([""] + pages[page].splitlines(), 0, book, page + 1))
                 result["journal"].extend(found)
-            if match := ABILITY.fullmatch(line):
-                result["abilities"].append(ability_rule(lines, index, match, book, page, entry))
+            if match := ability_match(line):
+                result["abilities"].append(ability_rule(lines, index, match, book, page, entry, pages[page].splitlines()))
             if TABLE.search(line):
                 fight = encounter(lines, index, book, page, entry, pages[page].splitlines())
                 if fight:
@@ -309,6 +328,7 @@ def main():
     catalogs = ("weapons", "encounters", "armour", "talismans", "inventory", "codices", "augments", "invocations",
                 "journal", "abilities")
     result = {key: [] for key in catalogs}
+    result["bareTalismans"] = []
     result["checklists"] = {key: set() for key in ("keywords", "special", "achievements", "passives")}
     for book, sheet in enumerate(SHEETS, 1):
         pdf, = (ROOT / "books").glob(f"Sunfall_-_Book_{book}_*.pdf")
@@ -316,6 +336,7 @@ def main():
         extract(pages, book, sheet, result)
         if book == 1:
             result["statusIcons"] = status_icons(pdf)
+    result["talismans"].extend(result.pop("bareTalismans"))
     # These forge offerings apply directly to a gear slot and have no item card.
     for rule in result["abilities"]:
         if rule["book"] == 4 and rule["entry"] == 290 and rule["cost"] in {"weapon", "armour"}:

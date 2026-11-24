@@ -3518,3 +3518,556 @@ test("Zealous Fire restores stamina equal to this round’s actual post-armour h
     expect(used.hero.stamina).toBe(40 + hit.before - hit.after);
     expect(S.gearAbilities(used).some(option => option.id === "zealousFire")).toBe(false);
 });
+
+test("Adept and Sacred Wisdom lower real codex costs to a minimum of one; Sacred Wisdom grants Will once", () => {
+    const codex = find("codices", "ROTTED BARK");
+    for (const passives of [[], ["Glyph of the Adept"], ["M Glyph: Wisdom"], ["Glyph: Adept", "Master Glyph of Sacred Wisdom"]]) {
+        const character = hero({ will: 5, codices: [codex] });
+        for (const passive of passives) S.recordPassive(character, passive);
+        if (passives.some(name => name.includes("Wisdom"))) expect(character.will).toBe(6);
+        const fight = start(2, 376, "RIME SPEAR", character);
+        S.useSupply(fight, "codices", 0);
+        expect(fight.hero.spirit).toBe(37 + passives.length);
+    }
+    const character = hero({ passives: ["M Glyph: Wisdom"], will: 5 });
+    S.removePassive(character, "Master Glyph of Sacred Wisdom");
+    S.recordPassive(character, "Master Glyph of Sacred Wisdom");
+    expect(character.will).toBe(5);
+});
+
+test("Diviner grants Insight and rerolls selected Will challenge dice once with Undo and Redo", () => {
+    const character = hero({ will: 3 });
+    S.recordPassive(character, "Glyph of the Diviner");
+    expect(character.talents).toEqual(["Insight"]);
+    const roll = S.startChallenge(character, "will", 10, 1, dice([2, 4]));
+    const changed = S.transition(S.timeline(roll), "Diviner", state => S.helpChallenge(state, character, "diviner", [0], dice([6])));
+    expect(changed.present.result).toEqual({ dice: [6, 4], total: 14, modifier: 4 });
+    expect(S.challengeOptions(character, changed.present)).toEqual([]);
+    expect(S.redo(S.undo(changed)).present).toEqual(changed.present);
+    expect(S.challengeOptions(character, S.startChallenge(character, "agility", 10, 0, low))).toEqual([]);
+});
+
+test("Worker and Predator grant permanent stamina separately and Stalker and Predator share the first free move", () => {
+    const character = hero();
+    S.recordPassive(character, "Glyph of the Worker");
+    S.recordPassive(character, "Master Glyph of the Predator");
+    S.recordPassive(character, "Glyph: Stalker");
+    S.removePassive(character, "Glyph of the Worker");
+    S.recordPassive(character, "Glyph: Worker");
+    expect([character.stamina, character.maxStamina, character.talents]).toEqual([42, 12, ["Forager"]]);
+    const fight = ready(start(2, 376, "RIME SPEAR", character));
+    strike(fight, "COLD TOUCH", low);
+    expect(fight.hero.stamina).toBe(42);
+    ready(fight);
+    strike(fight, "COLD TOUCH", low);
+    expect(fight.hero.stamina).toBe(40);
+});
+
+test("Tides adds Water and discounts a Water spell while Reflection grants a chosen talent", () => {
+    for (const name of ["Glyph: Tides", "Master Glyph of Reflection"]) {
+        const character = hero({ inventory: [find("inventory", "MOON-TOUCHED RELIC")] });
+        if (name.includes("Reflection")) {
+            expect(S.passiveTalentChoices(character, name)).toEqual(["Forager", "Insight", "Pictography"]);
+            expect(() => S.recordPassive(character, name)).toThrow("Choose a talent");
+        }
+        S.recordPassive(character, name, "Pictography");
+        expect(character.talents).toEqual(name.includes("Reflection") ? ["Pictography"] : []);
+        const fight = start(2, 376, "RIME SPEAR", character);
+        S.invoke(fight, find("invocations", "INVOCATION OF WIND"));
+        expect(fight.elements).toEqual(["wind", "water"]);
+        ready(fight);
+        S.useSupply(fight, "inventory", 0);
+        expect(fight.hero.spirit).toBe(name.includes("Reflection") ? 37 : 38);
+    }
+});
+
+test("Spirit Talk allows two pre-combat invocations only in the confirmed Book 3 jungle-city scene", () => {
+    const character = hero({ passives: ["Spirit Talk", "Shattered Soul"] });
+    const wind = find("invocations", "INVOCATION OF WIND");
+    const flame = find("invocations", "INVOCATION OF FIRE");
+    for (const [book, entry, scene, second] of [[2, 376, true, false], [3, 498, false, false], [3, 498, true, true]]) {
+        const fight = S.start(character, encounter(book, entry), [weapon("RIME SPEAR"), null], [], null, C.talismans, { spiritTalk: scene });
+        S.invoke(fight, wind, dice([6]));
+        expect(S.canInvoke(fight)).toBe(second);
+        if (!second) continue;
+        const two = S.transition(S.timeline(fight), "Second invocation", state => S.invoke(state, flame, dice([1])));
+        expect(two.present.elements).toEqual(["wind", "fire"]);
+        expect(two.present.hero.health).toBe(fight.hero.health - 1);
+        expect(S.canInvoke(two.present)).toBe(false);
+        expect(S.undo(two).present.elements).toEqual(["wind"]);
+    }
+});
+
+test("Moon Limb raises current and maximum Spirit once and applies opening frost to both sides", () => {
+    const character = hero();
+    S.recordPassive(character, "Moon Limb");
+    expect([character.spirit, character.maxSpirit]).toEqual([41, 11]);
+    const fight = start(2, 376, "RIME SPEAR", character);
+    expect([fight.hero.counters.frost, fight.enemy.counters.frost]).toEqual([1, 1]);
+    S.recordPassive(character, "moon limb");
+    expect(character.spirit).toBe(41);
+});
+
+test("Scar of Sacrifice records the permanent health gain and trades selected counters for bypass damage", () => {
+    const character = hero({ armour: 5 });
+    S.recordPassive(character, "Scar of Sacrifice");
+    expect([character.health, character.maxHealth]).toEqual([42, 22]);
+    const fight = start(2, 376, "RIME SPEAR", character);
+    S.addCounters(fight, "hero", "bleed", 2);
+    S.addCounters(fight, "hero", "curse", 2);
+    const active = useGear(fight, "scarOfSacrifice", "bleed:2");
+    S.chooseAdditionalCounter(active, "curse");
+    S.chooseAdditionalCounter(active);
+    expect(active.hero.health).toBe(39);
+    expect(active.hero.counters).toMatchObject({ bleed: 0, curse: 1 });
+    expect(S.gearAbilities(active).some(ability => ability.id === "scarOfSacrifice")).toBe(false);
+});
+
+test("Brotula Roe spends a single Insight use without learning a permanent talent", () => {
+    const roe = find("inventory", "BROTULA ROE");
+    const h = hero({ inventory: [S.copy(roe)] });
+    S.useBrotulaRoe(h, 0);
+    expect(h.inventory[0].uses).toBe(roe.uses - 1);
+    expect(S.effectiveTalents(h)).toEqual([]);
+    S.useBrotulaRoe(h, 0);
+    expect(h.inventory).toEqual([]);
+    expect(() => S.useBrotulaRoe(h, 0)).toThrow("carried");
+});
+
+test("Fool’s Glamour pays the full printed cost and removes the traded gems", () => {
+    const gems = find("inventory", "EVERBRIGHT GEMS");
+    for (const cost of [1, 12, 25]) {
+        const h = hero({ inventory: [gems] });
+        expect(() => S.redeemFoolsGlamour(h, 0, -1)).toThrow("printed barter value");
+        expect(S.redeemFoolsGlamour(h, 0, cost)).toBe(cost);
+        expect(h.inventory).toEqual([]);
+    }
+});
+
+test("Echo of Holding saves one named item or codex once per adventure and leaves Cursed Eye untouched", () => {
+    const tear = find("inventory", "SORCERER’S TEAR");
+    const codex = find("codices", "ROTTED BARK");
+    const h = hero({ inventory: [tear], codices: [codex], passives: ["Echo of Holding"] });
+    expect(() => S.narrativeLoss(h, "inventory", 0, true)).toThrow("cannot be removed");
+    expect(S.canEchoHolding(h)).toBe(true);
+    const saved = S.transition(S.timeline(h), "Echo of Holding", state => S.narrativeLoss(state, "codices", 0, true));
+    expect(saved.present.codices).toEqual([codex]);
+    expect(S.canEchoHolding(saved.present)).toBe(false);
+    expect(S.canEchoHolding(S.undo(saved).present)).toBe(true);
+    expect(() => S.narrativeLoss(saved.present, "codices", 0, true)).toThrow("already been used");
+    S.narrativeLoss(saved.present, "codices", 0);
+    expect(saved.present.codices).toEqual([]);
+});
+
+test("Awakened Vigour offers either resource when recovering from both prone and Broken", () => {
+    const h = hero({ spirit: 0, stamina: 0, passives: ["Awakened Vigour"] });
+    const fight = start(2, 376, "RIME SPEAR", h);
+    until(fight, "defend");
+    S.defend(fight, "take");
+    until(fight, "recover");
+    S.advance(fight);
+    expect(fight.pending[0].options.map(option => option.id)).toEqual(["stamina", "spirit"]);
+    const chosen = S.transition(S.timeline(fight), "Recover Spirit", state => S.chooseStrikeEffect(state, "spirit"));
+    expect([chosen.present.hero.stamina, chosen.present.hero.spirit]).toEqual([12, 13]);
+    expect(chosen.present.usages.awakenedVigour.count).toBe(1);
+    expect(S.undo(chosen).present).toEqual(fight);
+});
+
+test("Tidebrand is offered on a hit against a sodden opponent and applies its random damage and venom", () => {
+    const fight = ready(start(2, 376, "RIME SPEAR", hero({ passives: ["Tidebrand"] })));
+    S.addCounters(fight, "enemy", "drenched", 6);
+    S.advance(fight);
+    rollDamage(fight, "COLD TOUCH", low);
+    const active = S.transition(S.timeline(fight), "Tidebrand", state => S.useDamageAddon(state, "tidebrand", high));
+    expect(active.present.hero.spirit).toBe(38);
+    expect(S.advance(active.present).packets).toEqual([6]);
+    expect(active.present.enemy.counters.venom).toBe(1);
+    expect(S.undo(active).present).toEqual(fight);
+});
+
+test("Mountain Skin charges the local four for Tanned Rockhide and five for Titan’s Heart", () => {
+    const rockhide = find("codices", "TANNED ROCKHIDE");
+    const titan = find("talismans", "TITAN’S HEART");
+    for (const elements of [[], ["earth"]]) {
+        const bookTwo = start(2, 376, "RIME SPEAR", hero({ codices: [rockhide] }), elements);
+        const bookOne = start(2, 376, "RIME SPEAR", hero({ talismans: [titan] }), elements);
+        expect(S.findAbility(C.abilities, "Mountain Skin", rockhide).cost).toBe("4 spirit, ms");
+        expect(S.findAbility(C.abilities, "Mountain Skin", titan).cost).toBe("5 spirit, ms");
+        const cast = S.transition(S.timeline(bookTwo), "Mountain Skin from codex", state => S.useSupply(state, "codices", 0));
+        const equipped = useGear(bookOne, "mountainSkin");
+        expect(cast.present.hero.spirit).toBe(36);
+        expect(equipped.hero.spirit).toBe(35);
+        expect(S.effectiveArmour(cast.present, "hero")).toBe(elements.length ? 8 : 4);
+        expect(S.effectiveArmour(equipped, "hero")).toBe(elements.length ? 8 : 4);
+        expect(S.undo(cast).present).toEqual(bookTwo);
+    }
+});
+
+test("All Book 2 Stone Skin codices grant the correct armour for the current round", () => {
+    for (const codex of C.codices.filter(item => item.book === 2 && item.details.includes("STONE SKIN"))) {
+        for (const elements of [[], ["earth"]]) {
+            const fight = start(2, 376, "RIME SPEAR", hero({ armour: 1, codices: [codex] }), elements);
+            S.useSupply(fight, "codices", 0);
+            expect(S.effectiveArmour(fight, "hero")).toBe(elements.length ? 5 : 3);
+            expect(fight.hero.spirit).toBe(37);
+            ready(fight);
+            S.endStrike(fight);
+            until(fight, "roundStart");
+            expect(S.effectiveArmour(fight, "hero")).toBe(1);
+        }
+    }
+});
+
+test("Gnawing Hands auto-parries, applies one bleed and shares its use limit with a transcription", () => {
+    const original = find("codices", "OBSIDIAN VERSE");
+    const h = hero({ codices: [original], inventory: [S.copy(find("inventory", "INKING SET"))] });
+    S.transcribeCodex(h, 0, 0);
+    const fight = start(2, 376, "RIME SPEAR", h, ["earth"]);
+    until(fight, "defend");
+    S.useSupply(fight, "codices", 1);
+    expect(fight.enemy.counters.bleed).toBe(1);
+    expect([fight.phase, fight.response, fight.hit]).toEqual(["afterDefence", "parry", false]);
+    expect(fight.hero.spirit).toBe(37);
+    until(fight, "attack");
+    S.endStrike(fight);
+    until(fight, "defend");
+    expect(() => S.useSupply(fight, "codices", 0)).toThrow("once per fight");
+});
+
+test("Stone Breaker lowers armour in exactly the two rounds after a successful Will attack", () => {
+    const codex = find("codices", "DEEP STRATUM");
+    const fight = ready(start(2, 376, "RIME SPEAR", hero({ codices: [codex] }), ["earth"]));
+    S.useSupply(fight, "codices", 0);
+    expect(fight.hero.spirit).toBe(37);
+    until(fight, "roundEnd");
+    expect([fight.enemy.health, S.effectiveArmour(fight, "enemy")]).toEqual([38, 2]);
+    for (const armour of [0, 0, 2]) {
+        ready(fight);
+        expect(S.effectiveArmour(fight, "enemy")).toBe(armour);
+        S.endStrike(fight);
+    }
+});
+
+test("Tidal Harvest and Viper’s Sting use their printed elements, costs, counters, and armour handling", () => {
+    for (const [name, elements, rolled, bypass, counters] of [
+        ["SUNKEN PRAYER", ["water"], 5, true, 0],
+        ["BOILED SNAKESKIN", ["earth"], 2, false, 2]
+    ]) {
+        const item = find("codices", name);
+        const h = hero({ codices: [item] });
+        const blocked = ready(start(2, 376, "RIME SPEAR", h));
+        expect(() => S.useSupply(blocked, "codices", 0)).toThrow("required elements");
+        const fight = ready(start(2, 376, "RIME SPEAR", h, elements));
+        S.addCounters(fight, "enemy", "drenched", 3);
+        S.useSupply(fight, "codices", 0);
+        expect(fight.hero.spirit).toBe(37);
+        until(fight, "heroDamage");
+        S.advance(fight, low);
+        const result = S.advance(fight);
+        expect(result).toMatchObject({ packets: [rolled], bypass });
+        expect(fight.enemy.counters.venom).toBe(counters);
+    }
+});
+
+test("Poison Shot auto-hits with Earth, bypasses armour, and applies two venom", () => {
+    const h = hero({ codices: [find("codices", "FROG-SPIT LEATHER")] });
+    const fight = ready(start(2, 376, "RIME SPEAR", h, ["earth"]));
+    S.useSupply(fight, "codices", 0);
+    expect(fight.phase).toBe("heroDamage");
+    expect(fight.hero.spirit).toBe(38);
+    S.advance(fight, high);
+    expect(S.advance(fight)).toMatchObject({ packets: [6], bypass: true });
+    expect(fight.enemy.counters.venom).toBe(2);
+});
+
+test("Grounding clears only hero lightning and Spirited Missiles restores one d3 ammo with Wind", () => {
+    const grounding = find("codices", "BLACKENED COPAL");
+    const grounded = start(2, 376, "RIME SPEAR", hero({ codices: [grounding] }), ["earth"]);
+    S.addCounters(grounded, "hero", "lightning", 6);
+    S.addCounters(grounded, "enemy", "lightning", 2);
+    S.useSupply(grounded, "codices", 0);
+    expect(grounded.hero.counters.lightning).toBe(0);
+    expect(grounded.enemy.counters.lightning).toBe(2);
+    expect(grounded.pending).toEqual([]);
+    expect(grounded.hero.spirit).toBe(37);
+
+    const missiles = find("codices", "BRANDED PINE");
+    const fight = start(2, 376, "TANGLEBOW", hero({ codices: [missiles] }), ["wind"]);
+    const before = fight.ammo;
+    S.useSupply(fight, "codices", 0, high);
+    expect(fight.ammo).toBe(before + 3);
+    expect(fight.hero.spirit).toBe(37);
+    expect(fight.usages["BRANDED PINE"].count).toBe(1);
+    const withoutBow = start(2, 376, "RIME SPEAR", hero({ codices: [missiles] }), ["wind"]);
+    expect(() => S.useSupply(withoutBow, "codices", 0)).toThrow("ranged weapon");
+});
+
+test("Woven Blood’s Ripple Guard needs Water and cannot reduce incoming damage below one", () => {
+    const fight = start(1, 412, "WOVEN BLOOD", hero(), ["water"]);
+    until(fight, "defend");
+    S.defend(fight, "take");
+    const guarded = useGear(fight, "rippleGuard");
+    expect(guarded.hero.spirit).toBe(36);
+    expect(S.advance(guarded).packets).toEqual([1]);
+});
+
+test("Uplift auto-hits through armour and restores four stamina for one Spirit", () => {
+    const fight = ready(start(2, 376, "HALE SONNET", hero(), ["wind"]));
+    S.strike(fight, action(fight, "UPLIFT"));
+    expect(fight.phase).toBe("heroDamage");
+    S.advance(fight, high);
+    expect(S.advance(fight)).toMatchObject({ packets: [3], bypass: true });
+    S.advance(fight);
+    expect([fight.hero.spirit, fight.hero.stamina]).toEqual([39, 44]);
+});
+
+test("Night Shards keeps 4d3 and adds damage for a legal five or six replacement when cursed", () => {
+    for (const cursed of [false, true]) {
+        const h = hero({ passives: ["Beyond the Grave"] });
+        const fight = start(2, 376, "STAFF OF LAMENT", h, ["dark"]);
+        if (cursed) {
+            S.addCounters(fight, "enemy", "curse", 6);
+            S.advance(fight);
+        }
+        ready(fight);
+        const move = action(fight, "NIGHT SHARDS");
+        expect(move.dice).toBe("4d3");
+        rollDamage(fight, "NIGHT SHARDS", low);
+        S.modifyDamageDice(fight, "beyondTheGrave", 0, [0]);
+        expect(S.advance(fight).packets).toEqual([cursed ? 11 : 9]);
+    }
+});
+
+test("Printed Spirit Talk, glyph abbreviations, and rules continued at a page break are indexed", () => {
+    expect(S.findAbility(C.abilities, "Spirit Talk", { book: 3, entry: 120 })).toMatchObject({ page: 42, cost: "-" });
+    expect(S.findAbility(C.abilities, "Glyph: Diviner", { book: 2, entry: 500 })).toMatchObject({ name: "Glyph of the Diviner" });
+    expect(S.findAbility(C.abilities, "M Glyph: Wisdom", { book: 4, entry: 395 })).toMatchObject({ name: "Master Glyph of Sacred Wisdom" });
+    expect(S.findAbility(C.abilities, "Tidal Harvest", { book: 2, page: 187 }).text).toContain("for each drenched counter");
+    expect(S.findAbility(C.abilities, "Reposition", { book: 3, page: 197 }).text).toContain("Requires wind to be present.");
+});
+
+for (const [weaponName, moveName, faces, rolled] of [
+    ["TITAN’S WARHEAD", "BLUNT HEAD", [5, 6], 8],
+    ["BONE SPLINTER", "BRITTLE EDGE", [5, 6], 4]
+]) {
+    test(moveName + " converts rolled fives and sixes to its printed replacement face", () => {
+        const fight = ready(start(2, 376, weaponName));
+        expect(strike(fight, moveName, dice(faces)).packets).toEqual([rolled]);
+    });
+}
+
+test("Blind Rage applies bleed and venom and costs one health after a successful hit", () => {
+    const fight = ready(start(2, 376, "PALE NEEDLE"));
+    expect(strike(fight, "BLIND RAGE", low).packets).toEqual([4]);
+    expect(fight.enemy.counters).toMatchObject({ bleed: 1, venom: 1 });
+    expect([fight.hero.stamina, fight.hero.health]).toEqual([37, 39]);
+});
+
+for (const [name, move, attackTotal] of [
+    ["TITAN’S WARHEAD", "BLUDGEON", 10],
+    ["BONE GRAVE", "OVERSWING", 10],
+    ["LAMENTO", "OVERSWING", 10],
+    ["HALE SONNET", "HEAVEN’S FALL", 9]
+]) {
+    test(name + " applies the printed attack penalty and damage formula for " + move, () => {
+        const fight = ready(start(2, 376, name));
+        const printed = action(fight, move);
+        S.strike(fight, printed);
+        S.advance(fight, dice([2, 3]));
+        expect(fight.lastRoll.total).toBe(attackTotal);
+        S.advance(fight, low);
+        const damage = S.advance(fight);
+        const base = S.roll(printed.dice, low).total;
+        expect(damage.packets).toEqual([base + (move === "HEAVEN’S FALL" ? 0 : 6)]);
+    });
+}
+
+test("Brine requires Water and applies two drenched counters after damage", () => {
+    const dry = ready(start(2, 376, "CORAL’S MERCY"));
+    expect(() => S.strike(dry, action(dry, "BRINE"))).toThrow("required elements");
+    const fight = ready(start(2, 376, "CORAL’S MERCY", hero(), ["water"]));
+    expect(strike(fight, "BRINE", low).packets).toEqual([3]);
+    expect(fight.enemy.counters.drenched).toBe(2);
+});
+
+test("Nimble Blade grants one evade and Pensive Strike refunds stamina on their rolled sixes", () => {
+    const fight = ready(start(2, 376, "MIDNIGHT EDGE"));
+    const before = fight.freeEvades;
+    strike(fight, "NIMBLE BLADE", high);
+    expect(fight.freeEvades).toBe(before + 1);
+    ready(fight);
+    const stamina = fight.hero.stamina;
+    strike(fight, "PENSIVE STRIKE", high);
+    expect(fight.hero.stamina).toBe(stamina);
+    ready(fight);
+    strike(fight, "PENSIVE STRIKE", low);
+    expect(fight.hero.stamina).toBe(stamina - 1);
+});
+
+test("Piercing ignores one point of armour and Puncture applies an extra bleed on six", () => {
+    const piercing = ready(start(2, 376, "BONE SPEAR"));
+    expect(strike(piercing, "PIERCING", high)).toMatchObject({ packets: [6], armour: 1, before: 38, after: 33 });
+    const puncture = ready(start(2, 376, "CUETZPAL SPINE"));
+    strike(puncture, "PUNCTURE", high);
+    expect(puncture.enemy.counters.bleed).toBe(2);
+});
+
+test("Storm Claw uses the previous round’s successful Wind Rush and loses the bonus after that round", () => {
+    for (const name of ["TATTERED SKIN", "SWIFT WILDS"]) {
+        const claw = find("codices", name);
+        const rush = find("codices", "RAGGED STRIPS");
+        const fight = start(2, 376, "RIME SPEAR", hero({ codices: [claw, rush] }), ["wind"]);
+        until(fight, "defend");
+        S.useSupply(fight, "codices", 1);
+        defend(fight, "evade", high);
+        expect(fight.enemy.health).toBe(32);
+        expect(fight.hero.spirit).toBe(38);
+        ready(fight);
+        S.useSupply(fight, "codices", 0);
+        expect(fight.phase).toBe("heroDamage");
+        S.advance(fight, low);
+        expect(S.advance(fight).packets).toEqual([8]);
+        ready(fight);
+        const index = fight.supplies.codices.findIndex(card => card.name === name);
+        if (index < 0) continue;
+        S.useSupply(fight, "codices", index);
+        S.advance(fight, low);
+        expect(S.advance(fight).packets).toEqual([2]);
+    }
+});
+
+test("Mountain Fleece prevents the printed frost counters before they can cause Frozen", () => {
+    const armourItem = find("armour", "MOUNTAIN FLEECE");
+    const h = hero({ armourItem, armour: armourItem.armour });
+    const fight = start(4, 127, "RIME SPEAR", h);
+    until(fight, "defend");
+    while (!S.currentAttack(fight).name.startsWith("Cold Front")) {
+        defend(fight, "evade");
+        until(fight, "defend");
+    }
+    S.defend(fight, "take");
+    S.advance(fight);
+    while (fight.phase === "applyEnemyDamage") S.advance(fight);
+    expect(fight.hero.counters).toMatchObject({ frost: 0, drenched: 2 });
+    expect(fight.pending.some(effect => effect.status === "frost")).toBe(false);
+});
+
+test("Relentless Stagger pays two and grants the next parry bonus only after last round’s Reposition", () => {
+    for (const repositioned of [false, true]) {
+        const fight = start(2, 376, "PELIAN SPEAR", hero(), ["wind"]);
+        until(fight, "defend");
+        defend(fight, "evade");
+        if (repositioned) S.reposition(fight);
+        ready(fight);
+        S.strike(fight, action(fight, "RELENTLESS STAGGER"));
+        S.advance(fight, dice([1, 1]));
+        expect(fight.lastRoll.total).toBe(9);
+        S.advance(fight, low);
+        S.advance(fight);
+        while (fight.pending.length) S.advance(fight);
+        expect(fight.hero.stamina).toBe(repositioned ? 37 : 38);
+        until(fight, "defend");
+        defend(fight, "parry", dice([1, 2]));
+        expect(fight.lastRoll.total).toBe(repositioned ? 11 : 9);
+        expect(fight.hit).toBe(!repositioned);
+    }
+});
+
+for (const [name, move, venom] of [
+    ["HUNTER’S SIGHT", "DEBILITATING SHOT", 1],
+    ["SILENT KILLERS", "NATURE’S STING", 2]
+]) {
+    test(move + " applies the glossary’s venom after a successful ranged evade", () => {
+        const fight = start(2, 376, name);
+        const ammo = fight.ammo;
+        until(fight, "defend");
+        defend(fight, "evade");
+        until(fight, "attack");
+        expect(strike(fight, move, low).bypass).toBe(true);
+        expect(fight.enemy.counters.venom).toBe(venom);
+        expect(fight.ammo).toBe(ammo - 1);
+    });
+}
+
+test("Crimson Skull-Head requires Dark and adds two curse per qualifying damage die", () => {
+    const fight = ready(start(2, 376, "SANGUINE GRASP", hero(), ["dark"]));
+    const hit = strike(fight, "CRIMSON SKULL-HEAD", dice([5, 4]));
+    expect(hit.packets).toEqual([12]);
+    expect(fight.hero.stamina).toBe(36);
+    expect(fight.enemy.counters.curse).toBe(2);
+});
+
+test("Tenacious on Mutilator’s Claw uses the local crossing threshold and grants the chosen resource once", () => {
+    const item = find("talismans", "MUTILATOR’S CLAW");
+    const fight = start(2, 376, "RIME SPEAR", hero({ health: 6, talismans: [item] }));
+    expect(fight.hero.health).toBe(12);
+    until(fight, "defend");
+    S.defend(fight, "take");
+    S.advance(fight);
+    expect(fight.hero.health).toBe(7);
+    expect(fight.pending[0].name).toBe("Tenacious");
+    S.chooseResource(fight, "spirit");
+    expect(fight.hero.spirit).toBe(42);
+    expect(fight.usages.tenacious.count).toBe(1);
+});
+
+test("Dual Wield retains both printed off-hand attacks across the Book 2, 3 and 4 definitions", () => {
+    for (const [name, moves] of [
+        ["VIBORA NEGRA", ["STAGGER SHOT", "EXPLOSIVE SHOT"]],
+        ["SPLINTERED SONG", ["ECHO SLASH", "REVERB STRIKE"]],
+        ["LEADER OF THE PACK", ["RIPSHOT ROUND", "UNSTABLE KNOCKBACK"]]
+    ]) {
+        const h = hero({ talents: ["Dual Wielding"] });
+        for (const move of moves) {
+            const fight = ready(start(2, 376, "BONE SPLINTER", h, ["wind", "dark"], weapon(name)));
+            const equipped = action(fight, move);
+            expect(equipped.offHand).toBe(true);
+            expect(strike(fight, move, low).packets[0]).toBeGreaterThan(0);
+        }
+    }
+});
+
+test("Savage Counter spends one free evade and replaces the red attack on both printed weapon sources", () => {
+    for (const name of ["APOCALYPTO", "SHATTERED MALICE"]) {
+        const fight = start(1, 412, name);
+        until(fight, "defend");
+        const before = [fight.freeEvades, fight.hero.health, fight.enemy.health];
+        S.useSavageCounter(fight);
+        expect(fight.freeEvades).toBe(before[0] - 1);
+        until(fight, "roundEnd");
+        expect(fight.hero.health).toBe(before[1]);
+        expect(fight.enemy.health).toBeLessThan(before[2]);
+    }
+});
+
+test("Casting Wind Rush on a failed evade still primes Storm Claw and Celestial Cyclone", () => {
+    for (const name of ["Storm Claw", "CELESTIAL CYCLONE"]) {
+        const usesStorm = name === "Storm Claw";
+        const h = hero({ agility: 1, codices: [find("codices", usesStorm ? "TATTERED SKIN" : "RAGGED STRIPS"),
+            ...(usesStorm ? [find("codices", "RAGGED STRIPS")] : [])] });
+        const fight = start(2, 376, usesStorm ? "RIME SPEAR" : "VEIL PIERCER", h, ["wind"]);
+        fight.hero.health = 40;
+        until(fight, "defend");
+        S.useSupply(fight, "codices", usesStorm ? 1 : 0);
+        defend(fight, "evade", low);
+        expect(fight.hit).toBe(true);
+        expect(fight.enemy.health).toBe(38);
+        ready(fight);
+        if (usesStorm) {
+            S.useSupply(fight, "codices", 0);
+            S.advance(fight, low);
+            expect(S.advance(fight).packets).toEqual([8]);
+        } else expect(strike(fight, name, low).packets).toEqual([5]);
+    }
+});
+
+test("Scavenge also preserves a charged invocation item on six", () => {
+    const carrier = S.applyAugment(find("talismans", "PALESTONE STRENGTH"), "talisman", find("augments", "VULTURE FEATHERS"));
+    const charm = find("inventory", "EARTH CHARM");
+    for (const face of [5, 6]) {
+        const fight = start(2, 376, "RIME SPEAR", hero({ talismans: [carrier], inventory: [charm] }));
+        S.invoke(fight, find("invocations", "INVOCATION OF WIND"), dice([face]), 0);
+        expect(fight.elements).toEqual(["wind", "earth"]);
+        expect(fight.supplies.inventory[0]?.uses ?? 0).toBe(charm.uses - Number(face !== 6));
+    }
+});
