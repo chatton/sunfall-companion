@@ -15,6 +15,7 @@
     let manualControlsOpen = false;
     let attackTableOpen = false;
     let backupMessage = "";
+    const openSections = new Map();
 
     function report(error) {
         const active = Array.from(document.querySelectorAll("dialog[open] .dialog-message")).at(-1);
@@ -134,6 +135,22 @@
         return element;
     }
 
+    function sheetGroup(title, ...children) {
+        const element = node("fieldset", null, "sheet-group");
+        element.append(node("legend", title), group("stack", ...children));
+        return element;
+    }
+
+    function sheetFold(key, title, open, ...children) {
+        const group = fold(title, ...children);
+        group.classList.add("sheet-fold");
+        group.open = openSections.get(key) ?? open;
+        group.addEventListener("toggle", () => {
+            if (group.isConnected) openSections.set(key, group.open);
+        });
+        return group;
+    }
+
     function action(label, callback, { disabled = false, primary = false } = {}) {
         const button = node("button", label, primary ? "primary" : "");
         button.type = "button";
@@ -228,26 +245,31 @@
         const attrs = ["might", "agility", "will"].map(key => [key, number(key, hero[key], 1, Math.max(6, hero[key]))]);
         const conditions = ["health", "stamina", "spirit"].map(key => {
             const max = "max" + key[0].toUpperCase() + key.slice(1);
-            return [key, max, number(key === "health" ? "Current health" : key, hero[key]),
-                number("Max " + key, hero[max], 1)];
+            const current = number("Current " + key, hero[key]);
+            const maximum = number("Maximum " + key, hero[max], 1);
+            for (const field of [current, maximum]) {
+                const label = field.element.firstChild;
+                label.replaceWith(node("span", label.textContent, "visually-hidden"));
+            }
+            return [key, max, current, maximum];
         });
         const talentList = ["Athletics", "Celestial Lore", "Cosmic Wisdom", "Dual Wielding", "Forager",
             "Insight", "Iron Will", "Moon Cant", "Performance", "Pictography"];
-        const talents = new Set(hero.talents);
-        const carriedTalents = S.effectiveTalents(hero).filter(value => !talents.has(value));
-        const selectedTalents = group("row");
-        const talentPicker = group("stack");
-        const drawTalents = () => selectedTalents.replaceChildren(...Array.from(talents, value =>
-            action("Remove " + value, () => { talents.delete(value); drawTalents(); })));
-        picker(() => talentList.filter(name => !talents.has(name)).map(name => ({ name })), "Find talent", item => {
-            talents.add(item.name);
-            drawTalents();
-        }, talentPicker, () => "");
-        drawTalents();
+        const effective = S.effectiveTalents(hero);
+        const talentFields = [...new Set([...talentList, ...effective, ...hero.talents])].map(value => {
+            const carried = !hero.talents.includes(value) && effective.includes(value);
+            const toggle = check(value + (carried ? " · carried gear" : ""), carried || hero.talents.includes(value));
+            toggle.input.disabled = carried;
+            return { value, toggle, carried };
+        });
         root.append(section("Hero sheet", form([
-            name.element, group("grid", ...attrs.map(([, f]) => f.element)),
-            ...conditions.map(([, , current, max]) => group("grid", current.element, max.element)),
-            fold("Talents", selectedTalents, ...carriedTalents.map(value => node("p", value + " · from carried gear")), talentPicker)
+            name.element,
+            sheetGroup("Attributes", group("grid sheet-attributes", ...attrs.map(([, f]) => f.element))),
+            sheetGroup("Conditions",
+                group("sheet-condition condition-headings", node("span", "Maximum"), node("span"), node("span", "Current")),
+                ...conditions.map(([key, , current, max]) =>
+                    group("sheet-condition", max.element, node("strong", key), current.element))),
+            sheetGroup("Talents", group("sheet-checklist", ...talentFields.map(({ toggle }) => toggle.element)))
         ], "Save hero", () => heroChange(hero => {
             hero.name = name.get();
             for (const [key, f] of attrs) hero[key] = f.get();
@@ -255,8 +277,38 @@
                 hero[key] = current.get();
                 hero[max] = field.get();
             }
-            hero.talents = [...talents];
+            hero.talents = talentFields.filter(({ toggle, carried }) => toggle.get() && !carried).map(({ value }) => value);
         }))), armourPanel(hero));
+    }
+
+    function gearCard(record, type, open, { traits = [], stats = [], hands } = {}) {
+        const card = action("", open);
+        card.classList.add("gear-card");
+        card.setAttribute("aria-label", record.name);
+        card.setAttribute("aria-description", [type, ...(hands ? [hands + " hands"] : []),
+            ...traits.map(trait => [trait.name, trait.dice].filter(Boolean).join(" ")), ...stats].join(", "));
+        card.setAttribute("aria-haspopup", "dialog");
+        const band = (className, ...text) => {
+            const element = node("span", null, className);
+            element.append(...text);
+            return element;
+        };
+        card.append(band("gear-card-face",
+            node("strong", record.name + (hands ? " (" + hands + "H)" : ""), "gear-card-name"),
+            node("span", type, "gear-card-type"),
+            ...(traits.length ? [band("gear-card-traits", ...traits.map(trait =>
+                node("span", trait.name + (trait.dice ? " (" + trait.dice + ")" : ""))))] : []),
+            ...(stats.length ? [band("gear-card-stats", ...stats.map(stat => node("span", stat)))] : [])));
+        return card;
+    }
+
+    function gearStats(item) {
+        return [item.armour ? "+" + item.armour + " armour" : null,
+            item.health ? "+" + item.health + " health" : null,
+            item.ammo != null ? "×" + item.ammo + " ammo" : null,
+            item.uses ? "×" + item.uses + " uses" : null,
+            item.elements || null,
+            item.barter ? item.barter + " barter" : null].filter(Boolean);
     }
 
     function traitEditor(source, weapon = false) {
@@ -320,11 +372,9 @@
 
     function armourPanel(hero) {
         const item = hero.armourItem;
-        return section("Equipped armour",
-            node("p", (hero.armourName || "No armour equipped") + " · " + hero.armour + " armour" +
-                (item?.health ? " · +" + item.health + " HP" : "")),
-            group("row", ...S.gearTraits(item).map(trait => abilityLink(trait.name, item)),
-                action(hero.armourName ? "Modify" : "Equip armour", modifyArmour)));
+        return sheetGroup("Armour", hero.armourName ? group("gear-grid", gearCard({ name: hero.armourName },
+            "Body armour", modifyArmour, { traits: S.gearTraits(item), stats: gearStats({ ...item, armour: hero.armour }) })) :
+            action("Equip armour", modifyArmour));
     }
 
     function modifyArmour() {
@@ -364,22 +414,54 @@
         });
     }
 
-    function listEditor(label, key, fields, describe, limit, caption = "Find " + label.toLowerCase()) {
+    function listEditor(label, key, fields, limit, caption = "Find " + label.toLowerCase()) {
         const records = saved.hero[key] ?? [];
         const editableTraits = ["talismans", "inventory", "stash", "codices"].includes(key);
         const fight = saved.fight?.present;
         const activeFight = fight && fight.phase !== "finished";
         const locked = activeFight && ["inventory", "codices"].includes(key);
-        const moveTalisman = (item, index) => {
+        function itemActions(record, index, close) {
+            const actions = [];
+            const button = (label, change, disabled) => actions.push(action(label, () => {
+                close();
+                change();
+            }, { disabled }));
             const equipped = key === "talismans";
-            if (!equipped && !(key === "inventory" && S.isTalisman(item, catalog.talismans))) return [];
-            const full = equipped ? saved.hero.inventory.length >= 12 : saved.hero.talismans.length >= 2;
-            return [action(equipped ? "Move to inventory" : "Equip talisman", () =>
-                heroChange(hero => S.moveTalisman(hero, key, index, catalog.talismans)), { disabled: activeFight || full })];
-        };
+            if (equipped || (key === "inventory" && S.isTalisman(record, catalog.talismans))) {
+                const full = equipped ? saved.hero.inventory.length >= 12 : saved.hero.talismans.length >= 2;
+                button(equipped ? "Move to inventory" : "Equip talisman",
+                    () => heroChange(hero => S.moveTalisman(hero, key, index, catalog.talismans)), activeFight || full);
+            }
+            if (key === "inventory") {
+                if (record.uses > 0 && S.gearTraits(record).some(trait => trait.name === "TRANSCRIBE")) {
+                    button("Transcribe", () => chooseCodexToCopy(index),
+                        activeFight || !saved.hero.codices.length || saved.hero.codices.length >= 6);
+                }
+                if (record.preservedAugment) button("Bind augment", () => chooseAugment(index), activeFight);
+                if (S.normalize(record.name) === "brotula roe" && record.uses) {
+                    button("Use for an Insight check", () => useStoryGear("Brotula Roe · Insight for this check",
+                        hero => S.useBrotulaRoe(hero, index)), activeFight);
+                }
+                if (S.normalize(record.name) === "everbright gems") {
+                    button("Trade Everbright Gems", () => chooseGlamourTrade(index), activeFight);
+                }
+            }
+            if (["stash", "inventory"].includes(key)) {
+                button(key === "inventory" ? "Stash" : "Carry", () => heroChange(hero => {
+                    const destination = key === "inventory" ? "stash" : "inventory";
+                    (hero[destination] ??= []).push(hero[key].splice(index, 1)[0]);
+                }), activeFight || (key === "stash" && saved.hero.inventory.length >= 12));
+            }
+            return actions;
+        }
         function edit(index) {
             const record = records[index] ?? {};
-            modal(label, close => {
+            const cursed = record.name && S.isCursedItem(record);
+            modal(record.name || "Add " + label.toLowerCase(), close => {
+                if (cursed || locked) return [
+                    node("p", cursed ? "Cursed Eye · must remain carried" : "Gear editing is unavailable during combat."),
+                    ...S.gearTraits(record).map(trait => abilityLink(trait.name, record))
+                ];
                 const inputs = fields.map(([fieldKey, caption, numeric]) => {
                     const value = key === "talismans" && fieldKey === "health"
                         ? S.talismanHealthBonus([record], catalog.talismans) : record[fieldKey];
@@ -401,34 +483,32 @@
                     if (traits) next.traits = traits.get();
                     close();
                     heroChange(hero => { (hero[key] ??= [])[index] = { ...selected, ...next }; });
-                }), ...(record.name ? [action("Remove", () => {
+                }), ...(record.name ? [...itemActions(record, index, close), action("Remove", () => {
                     close();
                     heroChange(hero => hero[key].splice(index, 1));
                 })] : []), ...(record.name && ["inventory", "codices"].includes(key) && !S.isCursedItem(record) ?
                     [action("Record narrative loss", () => { close(); chooseNarrativeLoss(key, index, record); })] : [])];
             });
         }
-        return fold(label + " (" + records.length + ")", ...records.map((record, index) =>
-            key === "journal" ? action(describe(record), () => edit(index)) :
-                group("row gear-item", node("span", describe(record)),
-                    ...(S.isCursedItem(record) ? [node("small", "Cursed Eye · must remain carried")] :
-                        [action("Modify", () => edit(index), { disabled: locked })]),
-                    ...moveTalisman(record, index),
-                    ...(key === "inventory" && record.uses > 0 && S.gearTraits(record).some(trait => trait.name === "TRANSCRIBE") ?
-                        [action("Transcribe", () => chooseCodexToCopy(index), { disabled: activeFight || !saved.hero.codices.length || saved.hero.codices.length >= 6 })] : []),
-                    ...(key === "inventory" && record.preservedAugment ?
-                        [action("Bind augment", () => chooseAugment(index), { disabled: activeFight })] : []),
-                    ...(key === "inventory" && S.normalize(record.name) === "brotula roe" && record.uses ?
-                        [action("Use for an Insight check", () => useStoryGear("Brotula Roe · Insight for this check",
-                            hero => S.useBrotulaRoe(hero, index)), { disabled: activeFight })] : []),
-                    ...(key === "inventory" && S.normalize(record.name) === "everbright gems" ?
-                        [action("Trade Everbright Gems", () => chooseGlamourTrade(index), { disabled: activeFight })] : []),
-                    ...((key === "stash" || (key === "inventory" && !S.isCursedItem(record))) ?
-                        [action(key === "inventory" ? "Stash" : "Carry", () => heroChange(hero => {
-                        const destination = key === "inventory" ? "stash" : "inventory";
-                        (hero[destination] ??= []).push(hero[key].splice(index, 1)[0]);
-                    }), { disabled: activeFight || (key === "stash" && saved.hero.inventory.length >= 12) })] : []))),
-        action("Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) }));
+        const types = { talismans: "Talisman", inventory: "Inventory", stash: "Stashed item", codices: "Codex", invocations: "Invocation" };
+        const cards = records.map((record, index) => key === "journal" ?
+            sheetEntry(record.name, () => edit(index), "Book " + record.book + " · §" + record.entry) :
+            gearCard(record, record.gearType === "talisman" || key === "talismans" ? "Talisman" : types[key], () => edit(index), {
+                traits: S.gearTraits(record).filter(trait => !trait.name.startsWith("(")),
+                stats: [...gearStats(key === "talismans" ? { ...record, health: S.talismanHealthBonus([record], catalog.talismans) } : record),
+                    ...(S.isCursedItem(record) ? ["Must remain carried"] : [])]
+            }));
+        return sheetFold(key, label + " (" + records.length + (limit ? "/" + limit : "") + ")", records.length > 0,
+            ...(cards.length ? [group(key === "journal" ? "sheet-checklist" : "gear-grid", ...cards)] : []),
+            action("Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) }));
+    }
+
+    function sheetEntry(name, open, detail) {
+        const entry = action("", open);
+        entry.classList.add("sheet-entry");
+        entry.setAttribute("aria-haspopup", "dialog");
+        entry.append(node("span", name), ...(detail ? [node("small", detail)] : []));
+        return entry;
     }
 
     function storyGearState(hero, label = "") {
@@ -577,16 +657,16 @@
         const hero = saved.hero;
         const weaponLabel = record => record.kind + " · " + record.hands + "H" +
             (record.armour ? " · +" + record.armour + " armour" : "");
-        const equipped = hero.weapons.map((record, index) => group("row gear-item",
-            action(record.name + " · " + weaponLabel(record), () => modal(record.name, () =>
-                record.actions.map(entry => abilityLink(entry.name, record, entry.dice)))),
-            action("Modify", () => modifyWeapon(record, index))));
+        const equipped = hero.weapons.map((record, index) => gearCard(record, record.kind, () => modifyWeapon(record, index),
+            { hands: record.hands, traits: record.actions, stats: gearStats(weaponWithPrint(record)) }));
         const add = action("Add weapon", () => modal("Add weapon", close => {
             const container = group("stack");
             const results = group("stack");
             picker(() => catalog.weapons, "Search weapon names", item => {
-                container.replaceChildren(node("p", item.name + " · " + weaponLabel(item)),
-                    ...item.actions.map(entry => abilityLink(entry.name, item, entry.dice)),
+                const preview = gearCard(item, item.kind, () => modal(item.name, () =>
+                    item.actions.map(entry => abilityLink(entry.name, item, entry.dice))),
+                { hands: item.hands, traits: item.actions, stats: gearStats(item) });
+                container.replaceChildren(preview,
                     action("Add to gear", () => {
                         close();
                         heroChange(hero => hero.weapons.push(item));
@@ -596,16 +676,14 @@
         }), { primary: true, disabled: hero.weapons.length >= 6 });
         const inventoryFields = [["name", "Name"], ["uses", "Uses", true], ["barter", "Barter", true],
             ["armour", "Armour rating", true], ["health", "Health bonus", true], ["notes", "Notes"]];
-        root.append(armourPanel(hero), section("Weapons (" + hero.weapons.length + "/6)", ...equipped, add),
+        root.append(sheetGroup("Weapons (" + hero.weapons.length + "/6)",
+            ...(equipped.length ? [group("gear-grid", ...equipped)] : []), add), armourPanel(hero),
             listEditor("Talismans", "talismans", [["name", "Name"], ["health", "Health bonus", true],
-                ["barter", "Barter value", true], ["notes", "Notes"]], r => {
-                    const bonus = S.talismanHealthBonus([r], catalog.talismans);
-                    return r.name + (bonus ? " · +" + bonus + " HP" : "");
-                }, 2, "Find talisman"),
-            listEditor("Inventory", "inventory", inventoryFields, r => r.name + (r.uses ? " · " + r.uses + " uses" : ""), 12, "Find inventory item"),
-            listEditor("Stash", "stash", inventoryFields, r => r.name, undefined, "Find item to store"),
-            listEditor("Codices", "codices", [["name", "Name"], ["uses", "Uses", true], ["elements", "Elements"], ["notes", "Effect"]], r => r.name, 6, "Find codex"),
-            listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], r => r.name, undefined, "Find invocation"),
+                ["barter", "Barter value", true], ["notes", "Notes"]], 2, "Find talisman"),
+            listEditor("Inventory", "inventory", inventoryFields, 12, "Find inventory item"),
+            listEditor("Stash", "stash", inventoryFields, undefined, "Find item to store"),
+            listEditor("Codices", "codices", [["name", "Name"], ["uses", "Uses", true], ["elements", "Elements"], ["notes", "Effect"]], 6, "Find codex"),
+            listEditor("Invocations", "invocations", [["name", "Name"], ["elements", "Wind, Fire, Water, Earth, Dark"]], undefined, "Find invocation"),
             section("Augments", action("Apply augment", () => chooseAugment())),
             ...[storyGearPanel()].filter(Boolean));
     }
@@ -656,7 +734,7 @@
     }
 
     function modifyWeapon(record, index) {
-        modal("Modify weapon", close => {
+        modal(record.name, close => {
             record = weaponWithPrint(record);
             const name = field("Name", record.name);
             const type = field("Weapon type", record.kind.replace(/\s*\(RANGED\)$/i, ""));
@@ -697,7 +775,7 @@
             book: book.get(), entry: entry.get(), attachment: attachment.get(), attrition: attrition.get()
         })))),
         listEditor("Places of Interest", "journal", [["name", "Place"], ["book", "Book", true], ["entry", "Section number", true]],
-            r => r.name + " · Book " + r.book + " / " + r.entry, undefined, "Find place"));
+            undefined, "Find place"));
         for (const [key, name] of [["keywords", "Keywords"], ["special", "Special items"],
             ["achievements", "Achievements"], ["passives", "Passive abilities"]]) {
             const current = hero[key];
@@ -706,10 +784,13 @@
                 if (key === "passives") S.removePassive(h, value);
                 else h[key] = h[key].filter(item => item !== value);
             });
-            root.append(fold(name + " (" + current.length + ")", ...current.map(value =>
-                key === "passives" ? group("row", abilityLink(value),
-                    ...(mindDrench(value) ? [node("small", "Apply Bitter Legacy to a weapon in Gear to use Mind Drench.")] : []),
-                    action("Remove", () => remove(value))) : action("Remove " + value, () => remove(value))),
+            root.append(sheetFold(key, name + " (" + current.length + ")", current.length > 0,
+                ...(current.length ? [group("sheet-checklist", ...current.map(value =>
+                    sheetEntry(value, () => modal(value, close => [
+                        ...(key === "passives" ? [abilityLink(value)] : []),
+                        ...(mindDrench(value) ? [node("small", "Apply Bitter Legacy to a weapon in Gear to use Mind Drench.")] : []),
+                        action("Remove", () => { close(); remove(value); })
+                    ]))))] : []),
             action("Add " + name.toLowerCase(), () => modal(name, close => {
                 const container = group("stack");
                 const add = value => {
