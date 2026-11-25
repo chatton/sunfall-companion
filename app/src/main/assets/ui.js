@@ -681,8 +681,19 @@
         const hero = saved.hero;
         const weaponLabel = record => record.kind + " · " + record.hands + "H" +
             (record.armour ? " · +" + record.armour + " armour" : "");
-        const equipped = hero.weapons.map((record, index) => gearCard(record, record.kind, () => modifyWeapon(record, index),
-            { hands: record.hands, traits: record.actions, stats: gearStats(weaponWithPrint(record)) }));
+        const equipped = hero.weapons.map((record, index) => {
+            const discard = action("Discard", () => modal("Discard " + record.name + "?", close => [
+                node("p", "This removes the weapon from your gear."),
+                action("Discard weapon", () => {
+                    heroChange(hero => hero.weapons.splice(index, 1));
+                    close();
+                }, { primary: true })
+            ], { dismissLabel: "Cancel", focusDismiss: true }));
+            discard.setAttribute("aria-label", "Discard " + record.name);
+            discard.setAttribute("aria-haspopup", "dialog");
+            return group("weapon-slot", gearCard(record, record.kind, () => modifyWeapon(record, index),
+                { hands: record.hands, traits: record.actions, stats: gearStats(weaponWithPrint(record)) }), discard);
+        });
         const add = action("Add weapon", () => modal("Add weapon", close => {
             const container = group("stack");
             const results = group("stack");
@@ -780,9 +791,6 @@
                     armour: armour.get(), barter: barter.get(), notes: notes.get(), actions: traits.get() };
                 close();
                 heroChange(hero => { hero.weapons[index] = updated; });
-            }), action("Remove weapon", () => {
-                close();
-                heroChange(hero => hero.weapons.splice(index, 1));
             })];
         });
     }

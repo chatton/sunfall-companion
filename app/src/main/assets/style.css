@@ -71,6 +71,8 @@ dialog::backdrop { background: #34201899; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sheet-condition input, .sheet-attributes input { text-align: center; font-variant-numeric: tabular-nums; }
 .sheet-checklist, .gear-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.weapon-slot { display: grid; grid-template-rows: 1fr auto; gap: .2rem; min-width: 0; }
+.weapon-slot > button:last-child { justify-self: end; border-color: transparent; color: var(--accent); font-size: .82rem; }
 .sheet-checklist > .check, .sheet-entry { width: 100%; min-width: 0; min-height: 44px; text-align: left; }
 .sheet-checklist > .check { padding: .3rem .2rem; cursor: pointer; }
 .sheet-entry {
