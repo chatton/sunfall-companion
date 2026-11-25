@@ -278,7 +278,7 @@
                 hero[max] = field.get();
             }
             hero.talents = talentFields.filter(({ toggle, carried }) => toggle.get() && !carried).map(({ value }) => value);
-        }))), armourPanel(hero));
+        }))));
     }
 
     function gearCard(record, type, open, { traits = [], stats = [], hands } = {}) {
