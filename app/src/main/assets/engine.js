@@ -16,6 +16,12 @@
         return { total: dice.reduce((sum, die) => sum + die, modifier), dice, modifier };
     };
 
+    function changeDie(result, index, face) {
+        result.dice[index] = face;
+        const modified = result.modified ??= [];
+        if (!modified.includes(index)) modified.push(index);
+    }
+
     function rollHero(expression, random, label, bonus = 0, challenge) {
         const result = roll(expression, random);
         result.total += bonus;
@@ -124,7 +130,7 @@
             if (!indices.length || indices.length !== new Set(indices).size || indices.some(index => index !== 0 && index !== 1)) {
                 throw Error("Choose one or both challenge dice.");
             }
-            for (const index of indices) challenge.result.dice[index] = roll("1d6", random).total;
+            for (const index of indices) changeDie(challenge.result, index, roll("1d6", random).total);
             challenge.result.total = challenge.result.dice.reduce((sum, die) => sum + die, challenge.result.modifier);
             challenge.divinerUsed = true;
             return;
@@ -648,7 +654,11 @@
         const rule = weaponRules[fight.strike.rule];
         return pools.map((pool, index) => {
             const dice = pool.dice.map((die, position) => pool.replacements?.[position] ?? rule?.changeDice?.(die, fight) ?? die);
-            const appliedDice = fight.strike.chooseDice ? (pool.selected ?? []).map(position => dice[position]) : dice;
+            const selected = fight.strike.chooseDice ? pool.selected ?? [] : dice.map((_, position) => position);
+            const appliedDice = selected.map(position => dice[position]);
+            const modified = dice.flatMap((die, position) => pool.modified?.includes(position) ||
+                pool.rerolled?.includes(position) || pool.replacements?.[position] != null || die !== pool.dice[position] ? [position] : []);
+            const appliedModified = selected.flatMap((position, index) => modified.includes(position) ? [index] : []);
             const baseModifier = pool.modifier ?? (pool.total - pool.dice.reduce((sum, die) => sum + die, 0));
             const modifier = baseModifier + (rule?.bonus?.(fight, appliedDice) ?? 0) + (fight.strike.damageBonus ?? 0) +
                 (fight.strike.weapon ? fight.itemWeaponBonuses?.[strikeWeapon(fight)?.name] ?? 0 : 0) +
@@ -658,7 +668,8 @@
                 (fight.chargedAssaultRound === fight.round ? 2 : 0) +
                 (fight.strike.windRush && fight.lastWindRush === fight.round - 1 ? fight.hero.will : 0) +
                 (fight.strike.drenchedDamage ? strikeTarget(fight).counters.drenched : 0);
-            return { index, dice, raw: pool.dice, appliedDice, modifier, total: appliedDice.reduce((sum, die) => sum + die, modifier),
+            return { index, dice, raw: pool.dice, modified, appliedDice, appliedModified, modifier,
+                total: appliedDice.reduce((sum, die) => sum + die, modifier),
                 ready: !fight.strike.chooseDice || appliedDice.length === fight.strike.chooseDice };
         });
     }
@@ -781,7 +792,7 @@
             throw Error("Choose an available replacement and a valid Broken die.");
         }
         fight.lastRoll.total += 6 - fight.lastRoll.dice[index];
-        fight.lastRoll.dice[index] = 6;
+        changeDie(fight.lastRoll, index, 6);
         fight.brokenDamage = brokenRollDamage(fight.lastRoll.dice);
         useFaceReplacement(fight, id);
     }
@@ -975,7 +986,7 @@
         if (id.startsWith("supply:")) return useSupply(fight, "inventory", +id.slice(7), random, { pool: index, indices });
         if (["fangedAbyss", "charm", "rhythmicStrike", "purgingCharm"].includes(id)) {
             spendReroll(fight, id);
-            pool.dice[indices[0]] = roll("1d" + sides, random).total;
+            changeDie(pool, indices[0], roll("1d" + sides, random).total);
             delete pool.replacements?.[indices[0]];
         } else if (id === "burningStep") {
             fight.freeEvades--;
@@ -983,17 +994,17 @@
             fight.strike.damageBonus = (fight.strike.damageBonus ?? 0) + fight.hero.will;
         } else if (id === "choose") pool.selected = [...indices];
         else if (id === "earthFall") {
-            pool.dice[indices[0]] = roll("1d6", random).total;
+            changeDie(pool, indices[0], roll("1d6", random).total);
             delete pool.replacements?.[indices[0]];
             delete pool.selected;
             fight.damageRerolled = true;
         } else if (id === "doubleJab") {
-            pool.dice.push(roll("1d" + sides, random).total);
+            changeDie(pool, pool.dice.length, roll("1d" + sides, random).total);
             fight.extraDamageDie = true;
         } else if (id === "midnightKiss" || id === "poisonLash") {
             if (id === "midnightKiss") spendHeroHealth(fight, indices.length);
             for (const position of indices) {
-                pool.dice[position] = roll("1d" + sides, random).total;
+                changeDie(pool, position, roll("1d" + sides, random).total);
                 delete pool.replacements?.[position];
             }
             (pool.rerolled ??= []).push(...indices);
@@ -1681,12 +1692,12 @@
                     const die = selection.die;
                     const face = roll("1d6", random).total;
                     fight.lastRoll.total += face - fight.lastRoll.dice[die];
-                    fight.lastRoll.dice[die] = face;
+                    changeDie(fight.lastRoll, die, face);
                 } else {
                     const pool = fight.damagePools[selection.pool];
                     const sides = Number(diceRoll.exec(fight.strike.dice)[2]);
                     for (const die of selection.indices ?? [selection.die]) {
-                        pool.dice[die] = roll("1d" + sides, random).total;
+                        changeDie(pool, die, roll("1d" + sides, random).total);
                         delete pool.replacements?.[die];
                     }
                     if (effect.venom) addCounters(fight, "hero", "venom", effect.venom);
@@ -3661,8 +3672,8 @@
                 choices.push({ id: "supply:" + item.index, name: item.name, indices: dice.map((_, index) => index), reroll: true });
             }
             for (const [index, value] of (fight.skullDice ?? []).entries()) {
-                choices.push({ id: "skullTally", name: "Spend skull die (" + value + ")",
-                    skull: index, indices: dice.map((_, position) => position) });
+                choices.push({ id: "skullTally", name: "Spend skull die", face: value,
+                    modified: fight.skullDiceModified?.includes(index), skull: index, indices: dice.map((_, position) => position) });
             }
         }
         return choices;
@@ -3676,9 +3687,12 @@
             return;
         }
         const value = choice.reroll ? roll("1d6", random).total : id === "skullTally" ? fight.skullDice.splice(skull, 1)[0] : 6;
+        if (id === "skullTally" && fight.skullDiceModified) {
+            fight.skullDiceModified = fight.skullDiceModified.filter(die => die !== skull).map(die => die > skull ? die - 1 : die);
+        }
         const result = fight.lastRoll;
         result.total += value - result.dice[index];
-        result.dice[index] = value;
+        changeDie(result, index, value);
         if (choice.reroll) spendReroll(fight, id);
         else if (id !== "skullTally") useFaceReplacement(fight, id);
     }
@@ -3773,7 +3787,7 @@
             (offer.remaining && indices.length > offer.remaining) || (offer.all && indices.length !== fight.lastRoll.dice.length)) {
             throw Error("Choose one or more dice to reroll.");
         }
-        for (const index of indices) fight.lastRoll.dice[index] = roll("1d6", random).total;
+        for (const index of indices) changeDie(fight.lastRoll, index, roll("1d6", random).total);
         fight.lastRoll.modifier += offer.bonus ?? 0;
         fight.lastRoll.total = fight.lastRoll.dice.reduce((sum, die) => sum + die, fight.lastRoll.modifier);
         if (offer.id === "shieldBash" || offer.id === "obsidianRam") fight.rollReview.parryReroll = offer.id;
@@ -3917,6 +3931,7 @@
         delete fight.extraDamageDie;
         delete fight.damageRerolled;
         delete fight.bonusDamageDice;
+        delete fight.bonusDamageModified;
         for (const [resource, cost] of Object.entries(costs)) {
             const pool = resource === "freeEvades" ? fight : fight.hero;
             if (resource === "health") spendHeroHealth(fight, cost);
@@ -4011,7 +4026,9 @@
                     fight.darkFate = Math.floor((fight.attachment ?? 0) / 2);
                 }
                 if (fight.round === 1 && !fight.skullDice && (equippedTrait(fight, "SKULL TALLY") || passive(fight, "Skull Tally"))) {
-                    fight.skullDice = rollHero("3d6", random, "Skull Tally").dice;
+                    const skulls = rollHero("3d6", random, "Skull Tally");
+                    fight.skullDice = skulls.dice;
+                    if (skulls.modified) fight.skullDiceModified = skulls.modified;
                 }
                 if (!fight.surpriseUsed && !fight.ranged && (isEncounter(fight, 1, 222) || isEncounter(fight, 1, 475))) {
                     fight.surpriseUsed = true;
@@ -4211,7 +4228,11 @@
                     const expression = rule?.flatDamage ? String(rule.flatDamage(fight)) : fight.strike.dice;
                     fight.damagePools = Array.from({ length: rule?.damageSets ?? 1 }, () => roll(expression, random));
                     const bonusRoll = rule?.bonusRoll?.(fight);
-                    if (bonusRoll) fight.bonusDamageDice = rollHero(bonusRoll, random, fight.strike.name + " extra dice").dice;
+                    if (bonusRoll) {
+                        const bonus = rollHero(bonusRoll, random, fight.strike.name + " extra dice");
+                        fight.bonusDamageDice = bonus.dice;
+                        fight.bonusDamageModified = bonus.modified ?? [];
+                    }
                     if (fight.twinStrikeRound === fight.round) {
                         fight.strike.damageBonus = (fight.strike.damageBonus ?? 0) + rollHero("2d3", random, "Twin Strike bonus damage").total;
                         delete fight.twinStrikeRound;
@@ -4415,11 +4436,14 @@
         if (match.dice || match.winner != null) throw Error("Resolve the current roll first.");
         const attribute = Math.abs(match.zone) === 2 ? "might" : "agility";
         match.dice = match.players.map(player => roll(player[attribute] + "d6", random).dice);
+        delete match.modifiedDice;
     }
 
     function tlachtliReroll(match, index, random = Math.random) {
         if (!match.dice?.[0][index] || match.rerolls < 1) throw Error("No reroll is available for this die.");
-        match.dice[0][index] = roll("1d6", random).total;
+        const rollResult = { dice: match.dice[0], modified: match.modifiedDice };
+        changeDie(rollResult, index, roll("1d6", random).total);
+        match.modifiedDice = rollResult.modified;
         match.rerolls--;
     }
 
@@ -4514,7 +4538,7 @@
             result.automatic = "Echo of Knowing";
         } else if (id === "diviner") {
             result.total += face - result.dice[die];
-            result.dice[die] = face;
+            changeDie(result, die, face);
         } else if (id.startsWith("item:")) {
             const index = Number(id.slice(5));
             const items = fight.supplies.inventory;
@@ -4528,7 +4552,7 @@
             (fight.supplyUsed ??= {}).inventory = fight.round;
         } else {
             result.total += 6 - result.dice[die];
-            result.dice[die] = 6;
+            changeDie(result, die, 6);
             useFaceReplacement(fight, id);
         }
     }
@@ -4585,7 +4609,7 @@
         const option = review?.options.find(value => value.id === id);
         if (!option?.remaining || !option.indices.includes(die)) throw Error("Choose an available die.");
         review.result.total += 6 - review.result.dice[die];
-        review.result.dice[die] = 6;
+        changeDie(review.result, die, 6);
         review.replacements.push({ id, die });
         option.remaining--;
         for (const choice of review.options) choice.indices = choice.indices.filter(index => index !== die);
@@ -4603,7 +4627,7 @@
             for (const die of indices) {
                 const face = roll("1d6", random).total;
                 review.result.total += face - review.result.dice[die];
-                review.result.dice[die] = face;
+                changeDie(review.result, die, face);
                 review.replacements.push({ id, die, face });
             }
             for (const replacement of review.options) {

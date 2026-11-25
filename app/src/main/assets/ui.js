@@ -10,7 +10,7 @@
     let saved = fresh();
     let tab = "Hero";
     let noticeTimer;
-    let diceText = "";
+    let lastFreeRoll;
     let controlId = 0;
     let manualControlsOpen = false;
     let attackTableOpen = false;
@@ -921,10 +921,55 @@
         return target;
     }
 
-    function formatRoll(result) {
-        return result.dice.length ? result.dice.join(" + ") +
-            (result.modifier ? " " + (result.modifier > 0 ? "+" : "−") + " " + Math.abs(result.modifier) : "") +
-            " = " + result.total : String(result.total);
+    const pipPositions = [[], [4], [2, 6], [2, 4, 6], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+
+    function diceFace(value, modified = false) {
+        const positions = pipPositions[value];
+        const icon = node("span", positions?.length ? null : String(value), "dice-face" + (modified ? " dice-modified" : ""));
+        icon.setAttribute("role", "img");
+        icon.setAttribute("aria-label", "Die " + value + (modified ? ", modified" : ""));
+        icon.title = icon.getAttribute("aria-label");
+        if (positions?.length) {
+            icon.classList.add("dice-pips");
+            for (let i = 0; i < 9; i++) icon.append(node("span", null, positions.includes(i) ? "die-pip" : ""));
+        }
+        return icon;
+    }
+
+    function diceFaces(dice, modified = [], separator = " ") {
+        const faces = node("span");
+        dice.forEach((value, index) => {
+            if (index) faces.append(separator);
+            faces.append(diceFace(value, modified.includes(index)));
+        });
+        return faces;
+    }
+
+    function rollLine(...parts) {
+        const line = node("p", null, "roll-line");
+        line.append(...parts);
+        return line;
+    }
+
+    function formatRoll(result, modified = result.modified) {
+        if (!result.dice.length) return String(result.total);
+        const faces = diceFaces(result.dice, modified, " + ");
+        if (result.modifier) faces.append(" " + (result.modifier > 0 ? "+" : "−") + " " + Math.abs(result.modifier));
+        faces.append(" = ", node("strong", result.total));
+        return faces;
+    }
+
+    function dieCheck(label, index, result) {
+        const field = check(label + " " + (index + 1));
+        field.element.append(diceFace(result.dice[index], result.modified?.includes(index)));
+        return field;
+    }
+
+    function dieAction(label, face, callback, options, modified = false, replacement) {
+        const button = action(label, callback, options);
+        button.append(" ", diceFace(face, modified));
+        if (replacement != null) button.append(" → ", diceFace(replacement));
+        return button;
     }
 
     function formatDamagePools(fight) {
@@ -934,22 +979,20 @@
         return pools.map((pool, index) => {
             const prefix = pools.length > 1 ? "Set " + (index + 1) + " · " : "Roll ";
             const adjusted = pool.raw.some((die, position) => die !== pool.dice[position]);
-            const raw = adjusted ? pool.raw.join(" + ") + " → " : "";
-            const used = fight.strike.chooseDice ? pool.dice.join(", ") + (pool.ready ? " · Chosen " : "") : "";
-            const result = pool.ready ? formatRoll({ ...pool, dice: pool.appliedDice }) : "";
-            return prefix + raw + used + result + (pools.length > 1 && index === winner ? " · Used" : "");
+            return rollLine(prefix,
+                ...(adjusted ? [diceFaces(pool.raw, [], " + "), " → "] : []),
+                ...(fight.strike.chooseDice ? [diceFaces(pool.dice, pool.modified), ...(pool.ready ? [" · Chosen "] : [])] : []),
+                ...(pool.ready ? [formatRoll({ ...pool, dice: pool.appliedDice }, pool.appliedModified)] : []),
+                ...(pools.length > 1 && index === winner ? [" · Used"] : []));
         });
     }
 
     function diceScreen() {
-        const output = node("p", diceText || "Choose a roll.");
+        const output = rollLine(lastFreeRoll ? formatRoll(lastFreeRoll) : "Choose a roll.");
         output.setAttribute("aria-live", "polite");
-        const rollDice = (expression, bonus = 0, target = null) => {
-            const result = S.roll(expression);
-            result.total += bonus;
-            result.modifier += bonus;
-            diceText = formatRoll(result) + (target == null ? "" : result.total >= target ? " · Success" : " · Failure");
-            output.textContent = diceText;
+        const rollDice = expression => {
+            lastFreeRoll = S.roll(expression);
+            output.replaceChildren(formatRoll(lastFreeRoll));
         };
         const expression = field("Dice expression", "2d6");
         const attr = select("Attribute", [["might", "Might"], ["agility", "Agility"], ["will", "Will"]], "might");
@@ -966,15 +1009,15 @@
             data.challenge = next;
         });
         const challengeResult = challenge && group("stack",
-            node("p", (challenge.automatic ? challenge.automatic + " · Automatic success" :
-                formatRoll(challenge.result) + (challenge.result.total >= challenge.target ? " · Success" : " · Failure")) +
+            rollLine(...(challenge.automatic ? [challenge.automatic + " · Automatic success"] :
+                [formatRoll(challenge.result), challenge.result.total >= challenge.target ? " · Success" : " · Failure"]),
                 " · Target " + challenge.target),
             group("row", ...S.challengeOptions(saved.hero, challenge).map(option => action(option.label, () => {
                 const apply = indices => changeChallenge((current, hero) =>
                     S.transition(current, option.label, state => S.helpChallenge(state, hero, option.id, indices)));
                 if (!option.reroll) return apply();
                 modal(option.label, close => {
-                    const fields = challenge.result.dice.map((die, index) => check("Reroll die " + (index + 1) + " (" + die + ")"));
+                    const fields = challenge.result.dice.map((_, index) => dieCheck("Reroll die", index, challenge.result));
                     return [form(fields.map(field => field.element), "Reroll selected dice", () => {
                         apply(fields.flatMap((field, index) => field.get() ? [index] : []));
                         close();
@@ -1012,9 +1055,9 @@
         const dice = match.dice ?? match.lastDice;
         return section("Tlachtli", node("p", "Hero " + match.points[0] + " · Opponent " + match.points[1] + " · Target " + match.target),
             node("p", result), node("small", match.rerolls + " rerolls remaining"),
-            ...(dice ? [node("p", "Hero rolled " + dice[0].join(", ") + " · Opponent rolled " + dice[1].join(", "))] : []),
-            ...(match.dice ? [group("row", ...match.dice[0].map((die, index) => action("Reroll die " + (index + 1) + " (" + die + ")", () =>
-                play("Reroll die", state => S.tlachtliReroll(state, index)), { disabled: !match.rerolls }))),
+            ...(dice ? [rollLine("Hero rolled ", diceFaces(dice[0], match.modifiedDice), " · Opponent rolled ", diceFaces(dice[1]))] : []),
+            ...(match.dice ? [group("row", ...match.dice[0].map((die, index) => dieAction("Reroll die " + (index + 1), die, () =>
+                play("Reroll die", state => S.tlachtliReroll(state, index)), { disabled: !match.rerolls }, match.modifiedDice?.includes(index)))),
                 action("Resolve roll", () => play("Resolve roll", S.tlachtliResolve), { primary: true })] : match.winner == null ? [
                 action(match.tie ? "Roll off" : "Roll both pools", () => play("Roll dice", S.tlachtliRoll), { primary: true })] : []),
             group("row", action("Undo", () => update(data => { data.tlachtli = S.undo(history); }), { disabled: !history.past.length }),
@@ -1407,14 +1450,15 @@
         if (fight.phase === "finished") return [node("p", fight.outcome + " · Your starting conditions have been restored.")];
         if (fight.heroRollReview) {
             const review = fight.heroRollReview;
-            return [node("p", review.label + " · " + (review.result.automatic ? review.result.automatic + " · Automatic success" :
-                formatRoll(review.result)) + (review.challenge ? " · Target " + review.challenge.target : "")),
+            return [rollLine(review.label + " · ", review.result.automatic ? review.result.automatic + " · Automatic success" :
+                formatRoll(review.result, review.result.modified ?? review.replacements.map(choice => choice.die)),
+                review.challenge ? " · Target " + review.challenge.target : ""),
                 action("Accept roll", () => step("Accept " + review.label, S.acceptHeroEffectRoll, S.advanceActionRolls), { primary: true }),
                 ...(review.challenge?.options ?? []).map(option => action(option.label, () => {
                     const apply = indices => step(option.label, state => S.helpHeroEffectChallenge(state, option.id, indices));
                     if (!option.reroll) return apply();
                     modal(option.label, close => {
-                        const fields = review.result.dice.map((die, index) => check("Reroll die " + (index + 1) + " (" + die + ")"));
+                        const fields = review.result.dice.map((_, index) => dieCheck("Reroll die", index, review.result));
                         return [form(fields.map(field => field.element), "Reroll selected dice", () => {
                             apply(fields.flatMap((field, index) => field.get() ? [index] : []));
                             close();
@@ -1423,10 +1467,10 @@
                 })),
                 ...review.options.filter(option => option.remaining && option.indices.length).map(option =>
                     action(option.name, () => modal(option.name, close => option.indices.map(index =>
-                        action("Change die " + (index + 1) + " (" + review.result.dice[index] + ") to 6", () => {
+                        dieAction("Change die " + (index + 1), review.result.dice[index], () => {
                             step(option.name, state => S.changeHeroEffectDie(state, option.id, index));
                             close();
-                        })))))];
+                        }, undefined, review.result.modified?.includes(index), 6)))))];
         }
         if (fight.pending.length) {
             const effect = fight.pending[0];
@@ -1479,13 +1523,13 @@
         }
         const brokenOptions = S.brokenDiceOptions(fight);
         if (brokenOptions.length) return [
-            node("p", formatRoll(fight.lastRoll) + " · " + fight.brokenDamage + " damage"),
+            rollLine(formatRoll(fight.lastRoll), " · " + fight.brokenDamage + " damage"),
             action("Apply broken damage", () => step("Apply broken damage", S.advance), { primary: true }),
             ...brokenOptions.map(option => action(option.name, () => modal(option.name, close =>
-                option.indices.map(index => action("Change die " + (index + 1) + " (" + fight.lastRoll.dice[index] + ") to 6", () => {
+                option.indices.map(index => dieAction("Change die " + (index + 1), fight.lastRoll.dice[index], () => {
                     step(option.name, state => S.replaceBrokenDie(state, option.id, index));
                     close();
-                })))))
+                }, undefined, fight.lastRoll.modified?.includes(index), 6)))))
         ];
         if (fight.phase === "defend") {
             const counter = S.savageCounter(fight);
@@ -1503,7 +1547,7 @@
             return defence;
         }
         if (fight.phase === "reviewRoll") {
-            return [node("p", formatRoll(fight.lastRoll)), group("row",
+            return [rollLine(formatRoll(fight.lastRoll)), group("row",
                 action("Accept roll", () => step("Accept roll", S.advance, S.advanceActionRolls)),
                 ...(fight.rollReview.kind === "defence" && fight.response === "evade" ?
                     S.availableRollSupplies(fight, "evadeRoll").map(item => action(item.name, () =>
@@ -1514,7 +1558,7 @@
                     if (offer.all) return step(offer.name, state => S.rerollDice(state, state.lastRoll.dice.map((die, index) => index), Math.random, offer.id), S.advanceActionRolls);
                     modal(offer.name, close => {
                         const fields = fight.lastRoll.dice.flatMap((die, index) => !offer.maxFace || die <= offer.maxFace ?
-                            [{ index, input: check("Reroll die " + (index + 1) + " (" + die + ")") }] : []);
+                            [{ index, input: dieCheck("Reroll die", index, fight.lastRoll) }] : []);
                         return [...(offer.remaining ? [node("p", offer.remaining + " dice rerolls remaining")] : []),
                             form(fields.map(({ input }) => input.element), "Reroll selected dice", () => {
                                 const indices = fields.flatMap(({ index, input }) => input.get() ? [index] : []);
@@ -1522,11 +1566,16 @@
                                 close();
                             })];
                     });
-                })), ...S.reviewDiceOptions(fight).map(option => action(option.name, () => modal(option.name, close =>
-                    option.indices.map(index => action((option.reroll ? "Reroll die " : "Replace die ") + (index + 1) + " (" + fight.lastRoll.dice[index] + ")", () => {
-                        step(option.name, state => S.replaceReviewedDie(state, option.id, index, option.skull));
-                        close();
-                    }))))))];
+                })), ...S.reviewDiceOptions(fight).map(option => {
+                    const label = option.name;
+                    const choose = () => modal(label, close => option.indices.map(index => dieAction(
+                        (option.reroll ? "Reroll die " : "Replace die ") + (index + 1), fight.lastRoll.dice[index], () => {
+                            step(label, state => S.replaceReviewedDie(state, option.id, index, option.skull));
+                            close();
+                        }, undefined, fight.lastRoll.modified?.includes(index),
+                        option.face ?? (option.reroll ? undefined : 6))));
+                    return option.skull == null ? action(label, choose) : dieAction(label, option.face, choose, undefined, option.modified);
+                }))];
         }
         if (fight.phase === "enemyDamage") {
             const spec = S.enemyDamageSpec(fight);
@@ -1616,8 +1665,8 @@
         return action(label, () => {
             if (!max) return apply([]);
             modal(label, close => {
-                const dice = S.damagePools(fight)[pool].dice;
-                const fields = indices.map(index => check("Die " + (index + 1) + " · " + dice[index]));
+                const result = S.damagePools(fight)[pool];
+                const fields = indices.map(index => dieCheck("Die", index, result));
                 return [form(fields.map(field => field.element), "Confirm dice", () => {
                     apply(indices.filter((_, index) => fields[index].get()));
                     close();
@@ -1707,20 +1756,20 @@
         const attack = S.currentAttack(after);
         const selectedAttack = phase === "enemySelect" && moved && attack;
         if (selectedAttack) step.append(attackContext(attack, after.enemy));
-        const recordedRoll = moved && (
+        const recordedRoll = (moved && (
             (phase === "enemySelect" && before.enemy.random) ||
             ["defenceRoll", "attackRoll", "brokenRoll"].includes(phase) ||
             (phase === "heroDamage" && after.phase === "applyHeroDamage") ||
             (phase === "enemyDamage" && after.phase === "applyEnemyDamage")
-        );
+        )) || (after.lastRoll?.modified?.length && JSON.stringify(before?.lastRoll) !== JSON.stringify(after.lastRoll));
         if (after.phase === "applyHeroDamage" && (phase === "heroDamage" ||
             JSON.stringify(before?.damagePools) !== JSON.stringify(after.damagePools))) {
-            step.append(...formatDamagePools(after).map(summary => node("p", summary)));
+            step.append(...formatDamagePools(after));
             if (phase === "heroDamage" && after.bonusDamageDice) {
-                step.append(node("p", "Bonus dice · " + after.bonusDamageDice.join(", ")));
+                step.append(rollLine("Bonus dice · ", diceFaces(after.bonusDamageDice, after.bonusDamageModified)));
             }
         } else if (recordedRoll && after.lastRoll) {
-            let summary = "Roll " + formatRoll(after.lastRoll);
+            let summary = "";
             if (phase === "defenceRoll" && attack) {
                 summary += " vs " + (after.rollReview?.difficulty ?? attack[before.response]) +
                     (after.phase === "reviewRoll" ? "" : after.hit ? " · Enemy hits" : " · Attack avoided");
@@ -1729,7 +1778,13 @@
                 summary += " vs " + (after.rollReview?.difficulty ?? before.enemy.defence) +
                     (after.phase === "reviewRoll" ? "" : after.phase === "heroDamage" ? " · Hero hits" : " · Miss");
             }
-            step.append(node("p", summary));
+            step.append(rollLine("Roll ", formatRoll(after.lastRoll), summary));
+        }
+        const acceptedReview = before?.heroRollReview;
+        if (acceptedReview && label === "Accept " + acceptedReview.label) {
+            const { result } = acceptedReview;
+            step.append(rollLine(acceptedReview.label + " · ", result.automatic ? result.automatic + " · Automatic success" :
+                formatRoll(result, result.modified ?? acceptedReview.replacements.map(choice => choice.die))));
         }
         if (result?.kind === "damage") step.append(node("p", damageSummary(result), "damage-result"));
         else if (before && after.phase !== "finished") {

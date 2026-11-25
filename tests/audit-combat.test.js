@@ -3659,9 +3659,12 @@ test("Diviner grants Insight and rerolls selected Will challenge dice once with 
     expect(character.talents).toEqual(["Insight"]);
     const roll = S.startChallenge(character, "will", 10, 1, dice([2, 4]));
     const changed = S.transition(S.timeline(roll), "Diviner", state => S.helpChallenge(state, character, "diviner", [0], dice([6])));
-    expect(changed.present.result).toEqual({ dice: [6, 4], total: 14, modifier: 4 });
+    expect(changed.present.result).toEqual({ dice: [6, 4], total: 14, modifier: 4, modified: [0] });
     expect(S.challengeOptions(character, changed.present)).toEqual([]);
     expect(S.redo(S.undo(changed)).present).toEqual(changed.present);
+    const sameFace = S.transition(S.timeline(roll), "Diviner", state => S.helpChallenge(state, character, "diviner", [1], dice([4])));
+    expect(sameFace.present.result).toMatchObject({ dice: [2, 4], modified: [1], modifier: 4 });
+    expect(S.undo(sameFace).present.result.modified).toBeUndefined();
     expect(S.challengeOptions(character, S.startChallenge(character, "agility", 10, 0, low))).toEqual([]);
 });
 

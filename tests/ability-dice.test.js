@@ -44,7 +44,8 @@ for (const weapon of weapons) {
             if (rule.cursed) fight.enemy.conditions.curse = true;
             S.advance(fight, faces(...rule.raw));
             expect(fight.hero.stamina).toBe(10 - rule.cost);
-            expect(S.damagePools(fight)).toMatchObject([{ raw: rule.raw, dice: rule.adjusted, total: rule.total }]);
+            const modified = rule.raw.flatMap((die, index) => die !== rule.adjusted[index] ? [index] : []);
+            expect(S.damagePools(fight)).toMatchObject([{ raw: rule.raw, dice: rule.adjusted, total: rule.total, modified, appliedModified: modified }]);
             expect(S.advance(fight)).toMatchObject({ packets: [rule.total], armour: 2, after: 60 - (rule.total - 2) });
         });
         if (action.name === "SKEWER") test(weapon.name + " · Skewer chooses the best set after converting 5s and 6s", () => {
@@ -155,7 +156,8 @@ test("Earth Fall spends a charge, permits one reroll and applies only the two se
     expect(() => S.advance(fight)).toThrow("Choose the damage dice");
     S.modifyDamageDice(fight, "earthFall", 0, [1], faces(4));
     expect(() => S.modifyDamageDice(fight, "earthFall", 0, [1], faces(6))).toThrow();
-    S.modifyDamageDice(fight, "choose", 0, [1, 3]);
+    S.modifyDamageDice(fight, "choose", 0, [3, 1]);
+    expect(S.damagePools(fight)[0]).toMatchObject({ modified: [1], appliedDice: [6, 4], appliedModified: [1] });
     expect(S.advance(fight)).toMatchObject({ bypass: true, packets: [10], after: 50 });
 });
 
@@ -172,7 +174,7 @@ test("Skull Tally spends one stored die to replace a defence die and updates the
     expect(S.reviewDiceOptions(fight)).toHaveLength(3);
     S.replaceReviewedDie(fight, "skullTally", 0, 0);
     expect(fight.skullDice).toEqual([4, 1]);
-    expect(fight.lastRoll).toMatchObject({ dice: [6, 2], total: 10 });
+    expect(fight.lastRoll).toMatchObject({ dice: [6, 2], total: 10, modified: [0] });
     S.advance(fight);
     expect(fight.hit).toBe(false);
 });
