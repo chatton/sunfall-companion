@@ -37,11 +37,11 @@
         report(error);
     }
 
-    function update(change) {
+    function update(change, redraw = true) {
         const next = { ...saved };
         change(next);
         persist(next);
-        render();
+        if (redraw) render();
     }
 
     function persist(next) {
@@ -49,7 +49,7 @@
         saved = next;
     }
 
-    function heroChange(change) {
+    function heroChange(change, redraw = true) {
         update(data => {
             const previous = data.hero;
             data.hero = S.copy(data.hero);
@@ -76,7 +76,7 @@
             if (data.fight?.present && previous.attachment !== data.hero.attachment) {
                 data.fight = S.transition(data.fight, "Update attachment", state => { state.attachment = data.hero.attachment; });
             }
-        });
+        }, redraw);
     }
 
     function step(label, change, settle = S.advanceRoutineSteps) {
@@ -808,26 +808,67 @@
         })))),
         listEditor("Places of Interest", "journal", [["name", "Place"], ["book", "Book", true], ["entry", "Section number", true]],
             undefined, "Find place"));
-        for (const [key, name] of [["keywords", "Keywords"], ["special", "Special items"],
-            ["achievements", "Achievements"], ["passives", "Passive abilities"]]) {
-            const current = hero[key];
-            const mindDrench = value => key === "passives" && S.normalize(value) === "mind drench";
-            const remove = value => heroChange(h => {
-                if (key === "passives") S.removePassive(h, value);
-                else h[key] = h[key].filter(item => item !== value);
+        root.append(journalChecklist("keywords", "Keywords"), journalChecklist("special", "Special items"),
+            journalChecklist("achievements", "Achievements"), passiveList(hero));
+    }
+
+    function journalChecklist(key, title) {
+        const marked = new Set(saved.hero[key].map(S.normalize));
+        const names = new Map();
+        for (const name of [...(catalog.checklists[key] ?? []), ...saved.hero[key]]) {
+            const id = S.normalize(name);
+            if (!names.has(id)) names.set(id, name);
+        }
+        const entries = Array.from(names).sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => {
+            const box = check(name, marked.has(id));
+            box.input.addEventListener("change", () => {
+                try {
+                    heroChange(hero => {
+                        if (box.get()) hero[key].push(name);
+                        else hero[key] = hero[key].filter(value => S.normalize(value) !== id);
+                    }, false);
+                } catch (error) {
+                    box.input.checked = !box.get();
+                    report(error);
+                }
             });
-            root.append(sheetFold(key, name + " (" + current.length + ")", current.length > 0,
-                ...(current.length ? [group("sheet-checklist", ...current.map(value =>
-                    sheetEntry(value, () => modal(value, close => [
-                        ...(key === "passives" ? [abilityLink(value)] : []),
-                        ...(mindDrench(value) ? [node("small", "Apply Bitter Legacy to a weapon in Gear to use Mind Drench.")] : []),
-                        action("Remove", () => { close(); remove(value); })
-                    ]))))] : []),
-            action("Add " + name.toLowerCase(), () => modal(name, close => {
+            return { id, element: box.element };
+        });
+        const search = field("Find " + title.toLowerCase());
+        search.input.type = "search";
+        search.input.addEventListener("input", () => {
+            const query = S.normalize(search.get());
+            for (const entry of entries) entry.element.hidden = !entry.id.includes(query);
+        });
+        const add = action("Add custom", () => modal("Add custom to " + title.toLowerCase(), close => {
+            const fieldName = field("Name");
+            return [form([fieldName.element], "Add", () => {
+                const name = fieldName.get();
+                const id = S.normalize(name);
+                if (!id) throw Error("Enter a name.");
+                if (names.has(id)) throw Error("Find this entry in the checklist.");
+                heroChange(hero => hero[key].push(name));
+                close();
+            })];
+        }));
+        return sheetFold(key, title, marked.size > 0, search.element,
+            group("sheet-checklist", ...entries.map(entry => entry.element)), add);
+    }
+
+    function passiveList(hero) {
+        const mindDrench = value => S.normalize(value) === "mind drench";
+        return sheetFold("passives", "Passive abilities (" + hero.passives.length + ")", hero.passives.length > 0,
+            ...(hero.passives.length ? [group("sheet-checklist", ...hero.passives.map(value =>
+                sheetEntry(value, () => modal(value, close => [
+                    abilityLink(value),
+                    ...(mindDrench(value) ? [node("small", "Apply Bitter Legacy to a weapon in Gear to use Mind Drench.")] : []),
+                    action("Remove", () => { close(); heroChange(h => S.removePassive(h, value)); })
+                ]))))] : []),
+            action("Add passive abilities", () => modal("Passive abilities", close => {
                 const container = group("stack");
                 const add = value => {
-                    if (!value || current.includes(value)) return;
-                    const choices = key === "passives" ? S.passiveTalentChoices(saved.hero, value) : [];
+                    if (!value || hero.passives.includes(value)) return;
+                    const choices = S.passiveTalentChoices(saved.hero, value);
                     if (choices.length) {
                         close();
                         return modal("Choose a talent granted by " + value, dismiss => choices.map(talent =>
@@ -836,19 +877,15 @@
                                 dismiss();
                             })));
                     }
-                    heroChange(h => {
-                        if (key === "passives") S.recordPassive(h, value);
-                        else h[key].push(value);
-                    });
+                    heroChange(h => S.recordPassive(h, value));
                     close();
                 };
-                picker(() => (catalog.checklists[key] ?? []).filter(value =>
-                    !(key === "passives" ? S.hasPassive(saved.hero, value) : current.includes(value)) && !mindDrench(value)).map(name => ({ name })),
+                picker(() => (catalog.checklists.passives ?? []).filter(value =>
+                    !S.hasPassive(saved.hero, value) && !mindDrench(value)).map(name => ({ name })),
                     "Search", item => add(item.name), container, () => "")();
                 const custom = field("Custom name");
                 return [container, form([custom.element], "Add custom", () => add(custom.get()))];
-            }))));
-        }
+            })));
     }
 
     function abilityLink(name, source, dice) {

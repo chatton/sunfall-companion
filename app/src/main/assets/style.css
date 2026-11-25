@@ -75,6 +75,7 @@ dialog::backdrop { background: #34201899; }
 .weapon-slot > button:last-child { justify-self: end; border-color: transparent; color: var(--accent); font-size: .82rem; }
 .sheet-checklist > .check, .sheet-entry { width: 100%; min-width: 0; min-height: 44px; text-align: left; }
 .sheet-checklist > .check { padding: .3rem .2rem; cursor: pointer; }
+.sheet-checklist > .check[hidden] { display: none; }
 .sheet-entry {
     display: grid; grid-template-columns: auto 1fr; align-content: center; align-items: center;
     gap: .15rem .45rem; font-family: var(--title); overflow-wrap: anywhere;
