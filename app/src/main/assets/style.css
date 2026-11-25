@@ -62,7 +62,7 @@ dialog::backdrop { background: #34201899; }
     font-size: .95rem; text-transform: uppercase; letter-spacing: .055em;
 }
 .sheet-group legend { margin-inline: auto; padding: 0 .65rem; text-align: center; }
-.sheet-group > .stack > button, .sheet-fold > .stack > button { justify-self: start; }
+.sheet-group > .stack > button:not(.gear-card), .sheet-fold > .stack > button { justify-self: start; }
 .sheet-attributes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sheet-attributes label { text-transform: capitalize; }
 .sheet-condition { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4.8rem, 1fr) minmax(0, 1fr); align-items: center; gap: .35rem .45rem; text-align: center; }
@@ -107,6 +107,7 @@ dialog::backdrop { background: #34201899; }
 .gear-card-type { color: var(--muted); font-size: .72rem; letter-spacing: .035em; }
 .gear-card-traits, .gear-card-stats { display: grid; gap: .12rem; font-size: .78rem; font-weight: 650; }
 .gear-card-stats { color: var(--muted); font-size: .73rem; }
+.gear-card-effect { font-size: .74rem; font-weight: 400; }
 .gear-trait { display: grid; gap: .55rem; padding: .65rem; border: 1px solid var(--soft-line); }
 @media (max-width: 325px) {
     main { padding: .65rem; }

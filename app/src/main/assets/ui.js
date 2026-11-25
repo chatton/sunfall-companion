@@ -297,7 +297,8 @@
             node("strong", record.name + (hands ? " (" + hands + "H)" : ""), "gear-card-name"),
             node("span", type, "gear-card-type"),
             ...(traits.length ? [band("gear-card-traits", ...traits.map(trait =>
-                node("span", trait.name + (trait.dice ? " (" + trait.dice + ")" : ""))))] : []),
+                node("span", trait.name + (trait.dice ? " (" + trait.dice + ")" : ""),
+                    trait.inline ? "gear-card-effect" : "")))] : []),
             ...(stats.length ? [band("gear-card-stats", ...stats.map(stat => node("span", stat)))] : [])));
         return card;
     }
@@ -306,9 +307,34 @@
         return [item.armour ? "+" + item.armour + " armour" : null,
             item.health ? "+" + item.health + " health" : null,
             item.ammo != null ? "×" + item.ammo + " ammo" : null,
-            item.uses ? "×" + item.uses + " uses" : null,
+            item.uses ? "×" + item.uses + (item.uses === 1 ? " use" : " uses") : null,
             item.elements || null,
             item.barter ? item.barter + " barter" : null].filter(Boolean);
+    }
+
+    function gearCardTraits(item) {
+        const lines = [];
+        let inline;
+        for (const trait of S.gearTraits(item)) {
+            if (inline) inline.name += " " + trait.name;
+            else if (trait.name.startsWith("(")) {
+                inline = { name: trait.name, inline: true };
+                lines.push(inline);
+            } else lines.push(trait);
+            if (inline?.name.endsWith(")")) inline = null;
+        }
+        return lines;
+    }
+
+    function itemCard(record, key, open, type = key === "codices" ? "Codex" : "Inventory") {
+        const talisman = key === "talismans" || (["inventory", "stash"].includes(key) && S.isTalisman(record, catalog.talismans));
+        const armour = key === "armour" || (["inventory", "stash"].includes(key) && record.id?.startsWith("armour-"));
+        const item = talisman ? { ...record, health: S.talismanHealthBonus([record], catalog.talismans) } : record;
+        return gearCard(record, talisman ? "Talisman" : armour ? "Body armour" : type, open, {
+            traits: gearCardTraits(record),
+            stats: [...gearStats(item), ...(key === "codices" && S.isPersistent(record) ? ["Once per fight"] : []),
+                ...(S.isCursedItem(record) ? ["Must remain carried"] : [])]
+        });
     }
 
     function traitEditor(source, weapon = false) {
@@ -371,9 +397,8 @@
     }
 
     function armourPanel(hero) {
-        const item = hero.armourItem;
-        return sheetGroup("Armour", hero.armourName ? group("gear-grid", gearCard({ name: hero.armourName },
-            "Body armour", modifyArmour, { traits: S.gearTraits(item), stats: gearStats({ ...item, armour: hero.armour }) })) :
+        const item = { ...hero.armourItem, name: hero.armourName, armour: hero.armour };
+        return sheetGroup("Armour", hero.armourName ? itemCard(item, "armour", modifyArmour) :
             action("Equip armour", modifyArmour));
     }
 
@@ -490,17 +515,16 @@
                     [action("Record narrative loss", () => { close(); chooseNarrativeLoss(key, index, record); })] : [])];
             });
         }
-        const types = { talismans: "Talisman", inventory: "Inventory", stash: "Stashed item", codices: "Codex", invocations: "Invocation" };
         const cards = records.map((record, index) => key === "journal" ?
             sheetEntry(record.name, () => edit(index), "Book " + record.book + " · §" + record.entry) :
-            gearCard(record, record.gearType === "talisman" || key === "talismans" ? "Talisman" : types[key], () => edit(index), {
-                traits: S.gearTraits(record).filter(trait => !trait.name.startsWith("(")),
-                stats: [...gearStats(key === "talismans" ? { ...record, health: S.talismanHealthBonus([record], catalog.talismans) } : record),
-                    ...(S.isCursedItem(record) ? ["Must remain carried"] : [])]
-            }));
-        return sheetFold(key, label + " (" + records.length + (limit ? "/" + limit : "") + ")", records.length > 0,
+            itemCard(record, key, () => edit(index), key === "invocations" ? "Invocation" : undefined));
+        const addLabels = { talismans: "Add talisman", inventory: "Add item", codices: "Add codex" };
+        const title = label + " (" + records.length + (limit ? "/" + limit : "") + ")";
+        const contents = [
             ...(cards.length ? [group(key === "journal" ? "sheet-checklist" : "gear-grid", ...cards)] : []),
-            action("Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) }));
+            action(addLabels[key] ?? "Add", () => edit(records.length), { disabled: locked || (limit != null && records.length >= limit) })
+        ];
+        return addLabels[key] ? sheetGroup(title, ...contents) : sheetFold(key, title, records.length > 0, ...contents);
     }
 
     function sheetEntry(name, open, detail) {
