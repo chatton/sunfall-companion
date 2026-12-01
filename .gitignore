@@ -4,5 +4,7 @@
 /app/build/
 /local.properties
 /app/src/main/assets/catalog.js
+/app/src/main/assets/game.js
+/app/src/main/assets/game-pages/
 __pycache__/
 /.android-dev/

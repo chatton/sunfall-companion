@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private static final int MAX_SAVE_BYTES = 16 * 1024 * 1024;
     private static final String APP_URL = "file:///android_asset/index.html";
     private WebView view;
+    private AppUpdater updater;
     private byte[] pendingExport;
     private boolean fileOperation;
     private boolean pageReady;
@@ -49,6 +50,8 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         view.setWebViewClient(new LocalPageClient());
         view.addJavascriptInterface(new SaveFiles(), "AndroidSaveFiles");
+        updater = new AppUpdater(this);
+        view.addJavascriptInterface(new UpdateControls(), "AndroidUpdates");
         FrameLayout root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -85,6 +88,13 @@ public final class MainActivity extends Activity {
             Runnable result = queuedResult;
             queuedResult = null;
             if (result != null) result.run();
+        }
+    }
+
+    public final class UpdateControls {
+        @JavascriptInterface
+        public void checkForUpdates() {
+            runOnUiThread(updater::check);
         }
     }
 

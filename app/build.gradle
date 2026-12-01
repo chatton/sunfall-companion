@@ -2,6 +2,14 @@ plugins {
     id 'com.android.application' version '8.7.3'
 }
 
+def releaseTag = System.getenv('SUNFALL_RELEASE_TAG') ?: 'v0.1.0'
+if (!(releaseTag ==~ /v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/)) {
+    throw new GradleException('Use a vMAJOR.MINOR.PATCH tag with components from 0 to 999.')
+}
+def releaseVersion = releaseTag.substring(1)
+def versionParts = releaseVersion.tokenize('.').collect { it.toInteger() }
+def signingKeystore = System.getenv('SUNFALL_SIGNING_KEYSTORE')
+
 android {
     namespace 'org.sunfall.companion'
     compileSdk 35
@@ -10,14 +18,31 @@ android {
         applicationId 'org.sunfall.companion'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 1 + versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
+        versionName releaseVersion
+    }
+
+    if (signingKeystore) {
+        signingConfigs {
+            release {
+                storeFile file(signingKeystore)
+                storePassword System.getenv('SUNFALL_SIGNING_STORE_PASSWORD')
+                keyAlias System.getenv('SUNFALL_SIGNING_ALIAS')
+                keyPassword System.getenv('SUNFALL_SIGNING_KEY_PASSWORD')
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.release
+            }
+        }
     }
 }
 
 tasks.matching { it.name == 'preBuild' }.configureEach {
     doFirst {
-        if (!file('src/main/assets/catalog.js').exists()) {
+        def gameAssets = ['catalog.js', 'game.js'] + (2..9).collect { "game-pages/1-${it}.jpg" }
+        if (gameAssets.any { !file("src/main/assets/$it").exists() }) {
             throw new GradleException('Run python3 tools/build_catalog.py from the project root first.')
         }
     }

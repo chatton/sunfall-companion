@@ -2,13 +2,14 @@
     const S = globalThis.Sunfall;
     const catalog = globalThis.sunfallCatalog ?? { weapons: [], encounters: [], checklists: {} };
     const root = document.querySelector("#screen");
+    const game = SunfallReader.create(root);
     const navigation = document.querySelector("nav");
     const settingsEntry = document.querySelector("#settings-entry");
     const notice = document.querySelector("#notice");
     const storageKey = "sunfall-save-v1";
     const fresh = () => ({ hero: S.createHero(), fight: null });
     let saved = fresh();
-    let tab = "Hero";
+    let tab = game.deepLink ? "Game" : "Hero";
     let noticeTimer;
     let lastFreeRoll;
     let controlId = 0;
@@ -2095,17 +2096,23 @@
             node("p", "Export your hero, gear, journal, fight and undo history as a JSON file."),
             group("row", action("Export save", exportSave, { primary: true }), action("Import save", importSave)),
             status));
+        if (window.AndroidUpdates) {
+            root.append(section("App updates", action("Check for updates", () => window.AndroidUpdates.checkForUpdates())));
+        }
     }
 
     function openTab(name) {
+        if (tab === "Game") game.leave();
         tab = name;
         render();
-        root.scrollTop = 0;
+        if (tab !== "Game") root.scrollTop = 0;
     }
 
     function render() {
         const { hero } = saved;
-        document.querySelector("#location").textContent = (hero.name ? hero.name + " · " : "") +
+        const locationLabel = document.querySelector("#location");
+        locationLabel.hidden = tab === "Game";
+        locationLabel.textContent = (hero.name ? hero.name + " · " : "") +
             "Book " + hero.book + " / " + hero.entry;
         root.replaceChildren();
         const settings = action("Settings", () => openTab("Settings"));
@@ -2124,6 +2131,6 @@
         }
     }
 
-    const screens = { Hero: heroScreen, Gear: gearScreen, Journal: journalScreen, Dice: diceScreen, Combat: combatScreen };
+    const screens = { Hero: heroScreen, Gear: gearScreen, Journal: journalScreen, Dice: diceScreen, Combat: combatScreen, Game: game.render };
     render();
 })();

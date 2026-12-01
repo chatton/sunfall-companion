@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from build_reader import build as build_reader
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -330,9 +331,11 @@ def main():
     result = {key: [] for key in catalogs}
     result["bareTalismans"] = []
     result["checklists"] = {key: set() for key in ("keywords", "special", "achievements", "passives")}
+    books = []
     for book, sheet in enumerate(SHEETS, 1):
         pdf, = (ROOT / "books").glob(f"Sunfall_-_Book_{book}_*.pdf")
         pages = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True).split("\f")
+        books.append((pdf, pages))
         extract(pages, book, sheet, result)
         if book == 1:
             result["statusIcons"] = status_icons(pdf)
@@ -365,6 +368,7 @@ def main():
     path = ROOT / "app/src/main/assets/catalog.js"
     path.write_text("globalThis.sunfallCatalog = " + json.dumps(result, ensure_ascii=False) + ";\n")
     print("Extracted " + ", ".join(f"{len(result[key])} {key}" for key in catalogs) + ".")
+    build_reader(books)
 
 
 if __name__ == "__main__":

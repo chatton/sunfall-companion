@@ -1,6 +1,6 @@
 # Sunfall Companion
 
-An offline Android companion for the four Sunfall gamebooks. The first build uses a Java Android activity to run the bundled interface and combat engine in a local WebView. The books and the catalog generated from them stay local.
+An offline Android companion for the four Sunfall gamebooks. A Java Android activity runs the bundled interface and combat engine in a local WebView. Local builds use the PDFs in `books/`. GitHub Actions fetches its own copies from private S3 storage.
 
 ## Run on Apple Silicon
 
@@ -10,13 +10,13 @@ From the project directory, run:
 bash tools/android-dev.sh run
 ```
 
-The script installs the command-line SDK, JDK 21, and an ARM64 Android 15 virtual device under `.android-dev/`. It prompts for the Android SDK licences. It generates the catalog with `pdftotext`, builds the debug APK, then boots the virtual device and opens the app. `bash tools/android-dev.sh setup` creates the virtual device without building the app. `bash tools/android-dev.sh build` builds the APK without opening the emulator.
+The script installs the command-line SDK, JDK 21, and an ARM64 Android 15 virtual device under `.android-dev/`. It prompts for the Android SDK licences. It generates the catalog and offline gamebooks, builds the debug APK, then boots the virtual device and opens the app. `bash tools/android-dev.sh setup` creates the virtual device without building the app. `bash tools/android-dev.sh build` builds the APK without opening the emulator.
 
 The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The emulator uses stock AOSP, so GrapheneOS testing still requires the physical Pixel.
 
 ## Preview and test
 
-Keep the four purchased PDFs in `books/`. Use Poppler's `pdftotext` to regenerate the catalog. To preview the same interface in a desktop browser, open http://127.0.0.1:8765 after starting the local server.
+Keep the four purchased v1.0 PDFs in `books/`. The build uses Poppler's `pdftotext`, `pdftohtml`, and `pdftoppm` to generate the catalog, linked gamebook text, and illustrated opening pages. Those generated book assets are bundled in the local APK. To preview the same interface in a desktop browser, open http://127.0.0.1:8765 after starting the local server.
 
 ```sh
 python3 tools/build_catalog.py
@@ -24,6 +24,32 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory app/src/main/assets
 ```
 
 Run `bun test` after generating the catalog. Book 1 entry 74 is a starting point for manually checking the combat flow. Add Heart Seeker in Gear, set the reading position to Book 1 entry 74 in Journal, then open Combat.
+
+Open **Game** to read the four books offline. Tap a printed choice or section number, or use **Book**, **Section**, and **Go** to jump directly. **Back** and **Forward** follow your reading trail. The reader remembers your last section separately from the hero's Journal position.
+
+## Private APK releases
+
+Create a private bucket in IDrive e2 and upload the four PDFs with their original filenames, `Sunfall_-_Book_1_-_Final_1.0.pdf` through `Sunfall_-_Book_4_-_Final_1.0.pdf`. In the IDrive console, create a **Read only** access key assigned to that bucket and enable **Allow Listing**. Copy the region's service endpoint from **Dashboard → Enabled regions**. [IDrive e2 access keys](https://www4.idrive.com/s3-storage-e2/faq-access-keys)
+
+Set these in the GitHub repository under **Settings → Secrets and variables → Actions**.
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `SUNFALL_S3_ENDPOINT` | HTTPS endpoint for the bucket's IDrive e2 region |
+| Variable | `SUNFALL_BOOKS_S3_URI` | `s3://your-bucket` or `s3://your-bucket/sunfall` for a folder |
+| Variable | `SUNFALL_S3_REGION` | Optional AWS CLI signing region, defaults to `us-east-1` |
+| Secret | `SUNFALL_S3_ACCESS_KEY_ID` | Bucket-scoped read-only access key ID |
+| Secret | `SUNFALL_S3_SECRET_ACCESS_KEY` | Secret for that access key |
+| Variable | `SUNFALL_SIGNING_ALIAS` | Alias of the Android signing key |
+| Secret | `SUNFALL_SIGNING_KEYSTORE_B64` | APK signing keystore encoded as base64 |
+| Secret | `SUNFALL_SIGNING_STORE_PASSWORD` | Keystore password |
+| Secret | `SUNFALL_SIGNING_KEY_PASSWORD` | Key password |
+
+The workflow generates the book assets and runs the tests. Pushing a `vMAJOR.MINOR.PATCH` tag also builds a signed APK and attaches it to the private GitHub release. The source PDFs stay in the bucket and the temporary runner workspace. The APK includes the generated book text and illustrations for offline use, so share it only with people authorized to receive that content.
+
+Use the same signing key for every version. To upgrade an APK already on a phone, use the key that signed that APK. Keep a secure backup of that key. The Android package ID remains `org.sunfall.companion`.
+
+In the Android app, open **Settings → Check for updates**. Enter a fine-grained GitHub token with read access to **Contents** for `chatton/sunfall-companion`. The app uses that token for the current check and download. If Android asks, enable **Allow from this source**, then repeat the check. The app verifies the package, version and signer before asking Android to install it over the existing copy.
 
 ## Current coverage
 

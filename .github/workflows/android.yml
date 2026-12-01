@@ -1,0 +1,111 @@
+name: Android
+
+on:
+  push:
+    branches:
+      - cian/initial
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sunfall-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Fetch gamebooks from private S3 storage
+        env:
+          S3_ENDPOINT: ${{ vars.SUNFALL_S3_ENDPOINT }}
+          BOOKS_URI: ${{ vars.SUNFALL_BOOKS_S3_URI }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SUNFALL_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SUNFALL_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.SUNFALL_S3_REGION || 'us-east-1' }}
+        run: |
+          if [[ "$S3_ENDPOINT" != https://* || "$BOOKS_URI" != s3://?* || -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" ]]; then
+            echo "::error::Configure the Sunfall S3 repository variables and read-only access key secrets."
+            exit 1
+          fi
+          mkdir -p books
+          for number in 1 2 3 4; do
+            name="Sunfall_-_Book_${number}_-_Final_1.0.pdf"
+            aws --endpoint-url "$S3_ENDPOINT" s3 cp "${BOOKS_URI%/}/$name" "books/$name" --only-show-errors
+          done
+      - run: python3 tools/build_catalog.py
+      - run: bun test
+      - uses: actions/setup-java@v5
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          gradle-version: '8.9'
+      - name: Build signed APK
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SUNFALL_SIGNING_KEYSTORE_B64 }}
+          SUNFALL_SIGNING_ALIAS: ${{ vars.SUNFALL_SIGNING_ALIAS }}
+          SUNFALL_SIGNING_STORE_PASSWORD: ${{ secrets.SUNFALL_SIGNING_STORE_PASSWORD }}
+          SUNFALL_SIGNING_KEY_PASSWORD: ${{ secrets.SUNFALL_SIGNING_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_KEYSTORE_B64" || -z "$SUNFALL_SIGNING_ALIAS" || -z "$SUNFALL_SIGNING_STORE_PASSWORD" || -z "$SUNFALL_SIGNING_KEY_PASSWORD" ]]; then
+            echo "::error::Configure the stable APK signing key, alias and passwords."
+            exit 1
+          fi
+          sdkmanager "platforms;android-35" "build-tools;34.0.0"
+          umask 077
+          export SUNFALL_SIGNING_KEYSTORE
+          SUNFALL_SIGNING_KEYSTORE="$(mktemp "$RUNNER_TEMP/sunfall-signing.XXXXXX")"
+          trap 'rm -f -- "$SUNFALL_SIGNING_KEYSTORE"' EXIT
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$SUNFALL_SIGNING_KEYSTORE"
+          unset SIGNING_KEYSTORE_B64
+          export SUNFALL_RELEASE_TAG="$GITHUB_REF_NAME"
+          gradle --no-daemon :app:assembleRelease
+          mkdir -p release
+          cp app/build/outputs/apk/release/app-release.apk "release/sunfall-companion-$GITHUB_REF_NAME.apk"
+      - name: Upload APK
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: sunfall-apk
+          path: release/*.apk
+          if-no-files-found: error
+
+  release:
+    if: github.event.repository.private && startsWith(github.ref, 'refs/tags/')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sunfall-apk
+      - name: Attach APK to private GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk="sunfall-companion-$GITHUB_REF_NAME.apk"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if ! gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -Fx "$apk"; then
+              gh release upload "$GITHUB_REF_NAME" "$apk"
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --title "Sunfall Companion $GITHUB_REF_NAME" --generate-notes
+          fi
