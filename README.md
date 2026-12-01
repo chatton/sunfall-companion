@@ -43,9 +43,9 @@ Set these in the GitHub repository under **Settings → Secrets and variables �
 | Variable | `SUNFALL_SIGNING_ALIAS` | Alias of the Android signing key |
 | Secret | `SUNFALL_SIGNING_KEYSTORE_B64` | APK signing keystore encoded as base64 |
 | Secret | `SUNFALL_SIGNING_STORE_PASSWORD` | Keystore password |
-| Secret | `SUNFALL_SIGNING_KEY_PASSWORD` | Key password |
+| Secret | `SUNFALL_SIGNING_KEY_PASSWORD` | Optional separate key password. Defaults to the keystore password for PKCS12. |
 
-The workflow generates the book assets and runs the tests. To check the APK build, open **Actions → Android → Run workflow** and select the branch. This uploads a debug-signed APK under the run's **Artifacts**. Pushing a `vMAJOR.MINOR.PATCH` tag builds an APK with the configured signing key and attaches it to the private GitHub release. The source PDFs stay in the bucket and the temporary runner workspace. The APK includes the generated book text and illustrations for offline use, so share it only with people authorized to receive that content.
+The workflow generates the book assets and runs the tests. Both manual APK builds and tag builds use the configured signing key. Open **Actions → Android → Run workflow** and select the branch to download a signed preview from the run's **Artifacts**. Pushing a `vMAJOR.MINOR.PATCH` tag also attaches the APK to the private GitHub release. The source PDFs stay in the bucket and the temporary runner workspace. The APK includes the generated book text and illustrations for offline use, so share it only with people authorized to receive that content.
 
 Use the same signing key for every version. To upgrade an APK already on a phone, use the key that signed that APK. Keep a secure backup of that key. The Android package ID remains `org.sunfall.companion`.
 

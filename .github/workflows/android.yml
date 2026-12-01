@@ -58,34 +58,33 @@ jobs:
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
-      - name: Build debug APK for this workflow run
-        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
-        run: |
-          gradle --no-daemon :app:assembleDebug
-          mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk release/sunfall-companion-debug.apk
       - name: Build signed APK
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SUNFALL_SIGNING_KEYSTORE_B64 }}
           SUNFALL_SIGNING_ALIAS: ${{ vars.SUNFALL_SIGNING_ALIAS }}
           SUNFALL_SIGNING_STORE_PASSWORD: ${{ secrets.SUNFALL_SIGNING_STORE_PASSWORD }}
           SUNFALL_SIGNING_KEY_PASSWORD: ${{ secrets.SUNFALL_SIGNING_KEY_PASSWORD }}
         run: |
-          if [[ -z "$SIGNING_KEYSTORE_B64" || -z "$SUNFALL_SIGNING_ALIAS" || -z "$SUNFALL_SIGNING_STORE_PASSWORD" || -z "$SUNFALL_SIGNING_KEY_PASSWORD" ]]; then
-            echo "::error::Configure the stable APK signing key, alias and passwords."
+          if [[ -z "$SIGNING_KEYSTORE_B64" || -z "$SUNFALL_SIGNING_ALIAS" || -z "$SUNFALL_SIGNING_STORE_PASSWORD" ]]; then
+            echo "::error::Configure the stable APK signing keystore, alias and password."
             exit 1
           fi
+          export SUNFALL_SIGNING_KEY_PASSWORD="${SUNFALL_SIGNING_KEY_PASSWORD:-$SUNFALL_SIGNING_STORE_PASSWORD}"
           umask 077
           export SUNFALL_SIGNING_KEYSTORE
           SUNFALL_SIGNING_KEYSTORE="$(mktemp "$RUNNER_TEMP/sunfall-signing.XXXXXX")"
           trap 'rm -f -- "$SUNFALL_SIGNING_KEYSTORE"' EXIT
           printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$SUNFALL_SIGNING_KEYSTORE"
           unset SIGNING_KEYSTORE_B64
-          export SUNFALL_RELEASE_TAG="$GITHUB_REF_NAME"
+          apk_name="sunfall-companion-preview.apk"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            export SUNFALL_RELEASE_TAG="$GITHUB_REF_NAME"
+            apk_name="sunfall-companion-$GITHUB_REF_NAME.apk"
+          fi
           gradle --no-daemon :app:assembleRelease
           mkdir -p release
-          cp app/build/outputs/apk/release/app-release.apk "release/sunfall-companion-$GITHUB_REF_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "release/$apk_name"
       - name: Upload APK
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
