@@ -56,7 +56,8 @@ jobs:
           gradle-version: '8.9'
       - name: Set up Android SDK
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
       - name: Build debug APK for this workflow run
         if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
         run: |
