@@ -3,7 +3,7 @@ name: Android
 on:
   push:
     branches:
-      - cian/initial
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
