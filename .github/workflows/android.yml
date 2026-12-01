@@ -46,14 +46,23 @@ jobs:
       - run: python3 tools/build_catalog.py
       - run: bun test
       - uses: actions/setup-java@v5
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
           gradle-version: '8.9'
+      - name: Set up Android SDK
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+      - name: Build debug APK for this workflow run
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+        run: |
+          gradle --no-daemon :app:assembleDebug
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk release/sunfall-companion-debug.apk
       - name: Build signed APK
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -66,7 +75,6 @@ jobs:
             echo "::error::Configure the stable APK signing key, alias and passwords."
             exit 1
           fi
-          sdkmanager "platforms;android-35" "build-tools;34.0.0"
           umask 077
           export SUNFALL_SIGNING_KEYSTORE
           SUNFALL_SIGNING_KEYSTORE="$(mktemp "$RUNNER_TEMP/sunfall-signing.XXXXXX")"
@@ -78,7 +86,7 @@ jobs:
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk "release/sunfall-companion-$GITHUB_REF_NAME.apk"
       - name: Upload APK
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: sunfall-apk
