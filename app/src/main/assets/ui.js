@@ -1,8 +1,9 @@
 (() => {
     const S = globalThis.Sunfall;
-    const catalog = globalThis.sunfallCatalog ?? { weapons: [], encounters: [], checklists: {} };
+    const catalog = (globalThis.AndroidBooks ? JSON.parse(AndroidBooks.data("catalog") ?? "null") : globalThis.sunfallCatalog) ??
+        { weapons: [], encounters: [], checklists: {} };
     const root = document.querySelector("#screen");
-    const game = SunfallReader.create(root);
+    const game = SunfallReader.create(root, bookSetup);
     const navigation = document.querySelector("nav");
     const settingsEntry = document.querySelector("#settings-entry");
     const notice = document.querySelector("#notice");
@@ -16,6 +17,8 @@
     let manualControlsOpen = false;
     let attackTableOpen = false;
     let backupMessage = "";
+    let bookMessage = "";
+    let bookBusy = false;
     const openSections = new Map();
 
     function report(error) {
@@ -2088,6 +2091,34 @@
         }
     };
 
+    function bookSetup() {
+        if (!globalThis.AndroidBooks) return section("Gamebooks", node("p", "Generate the catalog from the four PDFs to use the browser preview."));
+        const selected = JSON.parse(AndroidBooks.state());
+        const status = node("p", bookMessage);
+        status.setAttribute("role", "status");
+        status.hidden = !bookMessage;
+        const result = section("Gamebooks",
+            node("p", game.ready ? "All four books are available offline." :
+                "Choose your original English v1.0 PDF for each book. Sunfall prepares the reader and combat catalog on this device."),
+            group("row", ...selected.map((ready, index) => action(
+                "Book " + (index + 1) + (ready ? " · Selected" : " · Choose PDF"),
+                () => AndroidBooks.choose(index + 1), { disabled: bookBusy }))),
+            status);
+        if (!game.ready) {
+            result.append(action("Build offline library", () => AndroidBooks.build(),
+                { primary: true, disabled: bookBusy || !selected.every(Boolean) }));
+        }
+        return result;
+    }
+
+    globalThis.sunfallBooks = {
+        status(message, busy) {
+            bookMessage = message;
+            bookBusy = busy;
+            if (tab === "Settings" || tab === "Game") render();
+        }
+    };
+
     function settingsScreen() {
         const status = node("p", backupMessage);
         status.setAttribute("role", "status");
@@ -2096,9 +2127,7 @@
             node("p", "Export your hero, gear, journal, fight and undo history as a JSON file."),
             group("row", action("Export save", exportSave, { primary: true }), action("Import save", importSave)),
             status));
-        if (window.AndroidUpdates) {
-            root.append(section("App updates", action("Check for updates", () => window.AndroidUpdates.checkForUpdates())));
-        }
+        if (globalThis.AndroidBooks) root.append(bookSetup());
     }
 
     function openTab(name) {

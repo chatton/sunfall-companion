@@ -325,20 +325,14 @@ def extract(pages, book, sheet, result):
         )
 
 
-def main():
+def compile_catalog(books):
     catalogs = ("weapons", "encounters", "armour", "talismans", "inventory", "codices", "augments", "invocations",
                 "journal", "abilities")
     result = {key: [] for key in catalogs}
     result["bareTalismans"] = []
     result["checklists"] = {key: set() for key in ("keywords", "special", "achievements", "passives")}
-    books = []
-    for book, sheet in enumerate(SHEETS, 1):
-        pdf, = (ROOT / "books").glob(f"Sunfall_-_Book_{book}_*.pdf")
-        pages = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True).split("\f")
-        books.append((pdf, pages))
+    for book, ((_, pages), sheet) in enumerate(zip(books, SHEETS), 1):
         extract(pages, book, sheet, result)
-        if book == 1:
-            result["statusIcons"] = status_icons(pdf)
     result["talismans"].extend(result.pop("bareTalismans"))
     # These forge offerings apply directly to a gear slot and have no item card.
     for rule in result["abilities"]:
@@ -365,9 +359,20 @@ def main():
     result["weapons"] = [item for item in result["weapons"] if item["name"] != "MALICE SQUALL"]
     result["checklists"] = {key: sorted(values, key=str.casefold)
                              for key, values in result["checklists"].items()}
+    return result
+
+
+def main():
+    books = []
+    for book in range(1, 5):
+        pdf, = (ROOT / "books").glob(f"Sunfall_-_Book_{book}_*.pdf")
+        pages = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True).split("\f")
+        books.append((pdf, pages))
+    result = compile_catalog(books)
+    result["statusIcons"] = status_icons(books[0][0])
     path = ROOT / "app/src/main/assets/catalog.js"
     path.write_text("globalThis.sunfallCatalog = " + json.dumps(result, ensure_ascii=False) + ";\n")
-    print("Extracted " + ", ".join(f"{len(result[key])} {key}" for key in catalogs) + ".")
+    print("Extracted " + ", ".join(f"{len(items)} {key}" for key, items in result.items() if isinstance(items, list)) + ".")
     build_reader(books)
 
 

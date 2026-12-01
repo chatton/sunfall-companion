@@ -216,13 +216,13 @@ def link_blocks(lines, book, all_entries, annotations=()):
     return blocks
 
 
-def build(books, assets=ASSETS):
-    """Compile the supplied editions to a bundled script and the image-only opening pages."""
+def compile_books(books, annotations_for):
+    """Compile the supplied editions into the offline reader's data."""
     split = [split_book(pages, number) for number, (_, pages) in enumerate(books, 1)]
     all_entries = [entries for entries, _, _ in split]
     result = []
     for number, ((pdf, _), (entries, opening, rules)) in enumerate(zip(books, split), 1):
-        annotations = native_choices(pdf, number, entries)
+        annotations = annotations_for(pdf, number, entries)
         result.append(dict(
             title=TITLES[number - 1],
             opening=link_blocks(opening, number, all_entries),
@@ -230,6 +230,11 @@ def build(books, assets=ASSETS):
             entries={entry: link_blocks(lines, number, all_entries, annotations.get(entry, ()))
                      for entry, (_, lines) in entries.items()}
         ))
+    return result
+
+
+def build(books, assets=ASSETS):
+    result = compile_books(books, native_choices)
     pictures = assets / "game-pages"
     pictures.mkdir(exist_ok=True)
     for book, ((pdf, _), data) in enumerate(zip(books, result), 1):

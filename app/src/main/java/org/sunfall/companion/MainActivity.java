@@ -23,14 +23,19 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final int OPEN_SAVE = 1;
     private static final int CREATE_SAVE = 2;
+    private static final int OPEN_BOOK = 10;
+    private static final ExecutorService BOOK_WORKER = Executors.newSingleThreadExecutor();
     private static final int MAX_SAVE_BYTES = 16 * 1024 * 1024;
     private static final String APP_URL = "file:///android_asset/index.html";
     private WebView view;
-    private AppUpdater updater;
+    private BookLibrary books;
+    private boolean bookOperation;
     private byte[] pendingExport;
     private boolean fileOperation;
     private boolean pageReady;
@@ -50,8 +55,8 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         view.setWebViewClient(new LocalPageClient());
         view.addJavascriptInterface(new SaveFiles(), "AndroidSaveFiles");
-        updater = new AppUpdater(this);
-        view.addJavascriptInterface(new UpdateControls(), "AndroidUpdates");
+        books = new BookLibrary(this);
+        view.addJavascriptInterface(new BookControls(), "AndroidBooks");
         FrameLayout root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -91,11 +96,89 @@ public final class MainActivity extends Activity {
         }
     }
 
-    public final class UpdateControls {
+    public final class BookControls {
         @JavascriptInterface
-        public void checkForUpdates() {
-            runOnUiThread(updater::check);
+        public String state() {
+            return books.state();
         }
+
+        @JavascriptInterface
+        public String data(String name) {
+            try {
+                return books.data(name);
+            } catch (IOException error) {
+                return null;
+            }
+        }
+
+        @JavascriptInterface
+        public String image(int book, int page) {
+            try {
+                return books.image(book, page);
+            } catch (IOException error) {
+                return null;
+            }
+        }
+
+        @JavascriptInterface
+        public void choose(int book) {
+            if (book >= 1 && book <= 4) runOnUiThread(() -> showBookPicker(book));
+        }
+
+        @JavascriptInterface
+        public void build() {
+            runOnUiThread(() -> runBookOperation("Preparing the offline library…", () -> {
+                books.build();
+                return true;
+            }));
+        }
+    }
+
+    private void showBookPicker(int book) {
+        if (fileOperation || bookOperation || isDestroyed()) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        try {
+            startActivityForResult(intent, OPEN_BOOK + book);
+        } catch (ActivityNotFoundException error) {
+            bookStatus("Android's file picker is unavailable.", false);
+        }
+    }
+
+    private interface BookWork {
+        boolean run() throws Exception;
+    }
+
+    private void runBookOperation(String message, BookWork work) {
+        if (bookOperation || isDestroyed()) return;
+        bookOperation = true;
+        bookStatus(message, true);
+        BOOK_WORKER.execute(() -> {
+            String outcome = "";
+            boolean reload = false;
+            try {
+                reload = work.run();
+            } catch (IOException error) {
+                outcome = error.getMessage();
+            } catch (Exception error) {
+                android.util.Log.e("SunfallBooks", "Could not prepare the offline library.", error);
+                outcome = "Could not prepare the offline library. Verify the four PDFs and try again.";
+            }
+            String status = outcome;
+            boolean ready = reload;
+            runOnUiThread(() -> {
+                bookOperation = false;
+                if (isDestroyed()) return;
+                if (ready) view.reload();
+                else bookStatus(status, false);
+            });
+        });
+    }
+
+    private void bookStatus(String text, boolean busy) {
+        whenPageReady(() -> view.evaluateJavascript("window.sunfallBooks.status(" +
+            JSONObject.quote(text == null ? "Could not read the file." : text) + ", " + busy + ")", null));
     }
 
     public final class SaveFiles {
@@ -134,6 +217,17 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request > OPEN_BOOK && request <= OPEN_BOOK + 4) {
+            Uri pdf = result == RESULT_OK && data != null ? data.getData() : null;
+            if (pdf != null) {
+                int book = request - OPEN_BOOK;
+                runBookOperation("Checking Book " + book + "…", () -> {
+                    books.select(book, pdf);
+                    return false;
+                });
+            }
+            return;
+        }
         if (request != OPEN_SAVE && request != CREATE_SAVE) return;
         Uri file = data == null ? null : data.getData();
         byte[] export = pendingExport;

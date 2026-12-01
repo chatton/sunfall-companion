@@ -1,5 +1,7 @@
 (() => {
-    const books = globalThis.sunfallGame ?? [];
+    const books = globalThis.AndroidBooks
+        ? JSON.parse(AndroidBooks.data("game") ?? "[]")
+        : (globalThis.sunfallGame ?? []);
     const storageKey = "sunfall-reader-v1";
     const sections = { opening: "Opening pages", rules: "Rules and sheets" };
     const positionKey = ({ book, entry }) => "#game/" + book + "/" + entry;
@@ -46,7 +48,7 @@
         return control;
     }
 
-    function create(root) {
+    function create(root, setup) {
         const deepLink = fromLink(location.hash);
         const trail = [{ ...(deepLink ?? restoredPosition()), scroll: 0 }];
         let cursor = 0;
@@ -95,7 +97,7 @@
 
         function render(focus = false) {
             if (!books.length) {
-                root.replaceChildren(element("p", "The gamebooks are missing from this build."));
+                root.replaceChildren(setup());
                 return;
             }
             const { book, entry, scroll } = current();
@@ -157,7 +159,9 @@
             for (const [kind, parts] of blocks) {
                 if (kind === "image") {
                     const image = element("img", null, "game-illustration");
-                    image.src = "game-pages/" + book + "-" + parts + ".jpg";
+                    image.src = globalThis.AndroidBooks
+                        ? AndroidBooks.image(book, parts)
+                        : "game-pages/" + book + "-" + parts + ".jpg";
                     image.alt = "Illustrated opening, page " + parts;
                     image.loading = "lazy";
                     article.append(image);
@@ -177,7 +181,7 @@
             root.scrollTop = scroll;
             if (focus) heading.focus({ preventScroll: true });
         }
-        return { render, leave, deepLink };
+        return { render, leave, deepLink, ready: books.length === 4 };
     }
 
     globalThis.SunfallReader = { create };

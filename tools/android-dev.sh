@@ -112,7 +112,6 @@ if [[ ! -x "$gradle" ]]; then
     mv "$scratch/gradle-8.9" "$work/"
 fi
 
-python3 tools/build_catalog.py
 "$gradle" :app:assembleDebug
 apk="$root/app/build/outputs/apk/debug/app-debug.apk"
 if [[ "$action" == build ]]; then

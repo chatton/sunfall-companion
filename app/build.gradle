@@ -1,14 +1,22 @@
 plugins {
     id 'com.android.application' version '8.7.3'
+    id 'com.chaquo.python' version '17.2.0'
 }
 
-def releaseTag = System.getenv('SUNFALL_RELEASE_TAG') ?: 'v0.1.0'
+def releaseTag = System.getenv('SUNFALL_RELEASE_TAG') ?: 'v0.1.1'
 if (!(releaseTag ==~ /v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/)) {
     throw new GradleException('Use a vMAJOR.MINOR.PATCH tag with components from 0 to 999.')
 }
 def releaseVersion = releaseTag.substring(1)
 def versionParts = releaseVersion.tokenize('.').collect { it.toInteger() }
 def signingKeystore = System.getenv('SUNFALL_SIGNING_KEYSTORE')
+def publicAssets = layout.buildDirectory.dir('public-assets')
+def stagePublicAssets = tasks.register('stagePublicAssets', Sync) {
+    from('src/main/assets') {
+        exclude 'catalog.js', 'game.js', 'game-pages/**', '**/*.pdf'
+    }
+    into publicAssets
+}
 
 android {
     namespace 'org.sunfall.companion'
@@ -20,7 +28,12 @@ android {
         targetSdk 35
         versionCode 1 + versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
         versionName releaseVersion
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
     }
+
+    sourceSets.main.assets.setSrcDirs([publicAssets])
 
     if (signingKeystore) {
         signingConfigs {
@@ -39,11 +52,21 @@ android {
     }
 }
 
-tasks.matching { it.name == 'preBuild' }.configureEach {
-    doFirst {
-        def gameAssets = ['catalog.js', 'game.js'] + (2..9).collect { "game-pages/1-${it}.jpg" }
-        if (gameAssets.any { !file("src/main/assets/$it").exists() }) {
-            throw new GradleException('Run python3 tools/build_catalog.py from the project root first.')
+tasks.named('preBuild') {
+    dependsOn stagePublicAssets
+}
+
+chaquopy {
+    defaultConfig {
+        version = '3.14'
+        pip {
+            install 'pypdf==6.5.0'
+        }
+    }
+    sourceSets {
+        main {
+            srcDir "$rootDir/tools"
+            include 'build_catalog.py', 'build_reader.py', 'import_books.py'
         }
     }
 }
