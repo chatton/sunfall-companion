@@ -1,14 +1,44 @@
 """Compare offline import output with the desktop extraction for the local PDFs."""
 import json
+import sys
 import tempfile
 from pathlib import Path
 
-from import_books import ROOT, build
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+from import_books import ROOT, build, extract_pages, project_layout, restore_pages
 
 
 def fixture(name):
     text = (ROOT / "app/src/main/assets" / f"{name}.js").read_text(encoding="utf-8").strip()
     return json.loads(text.split(" = ", 1)[1].removesuffix(";"))
+
+
+def test_synthetic():
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "fixture.pdf"
+        writer = PdfWriter()
+        page = writer.add_blank_page(612, 792)
+        font = DictionaryObject({
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        })
+        page[NameObject("/Resources")][NameObject("/Font")] = DictionaryObject({
+            NameObject("/F1"): font,
+        })
+        stream = DecodedStreamObject()
+        stream.set_data(b"BT /F1 14 Tf 50 700 Td (First row) Tj 0 -25 Td (Second row) Tj ET")
+        page.replace_contents(stream)
+        writer.write(path)
+        extracted = extract_pages(path)
+        assert extracted == ["FirstrowSecondrow"]
+        expected = ["          Second row\n\n  First row\n"]
+        layout = project_layout(expected, extracted)
+        assert restore_pages(layout, extracted) == expected
+        assert all(not isinstance(value, str) or value.isspace() for value in layout[0])
+    print("Synthetic PDF extraction and text-free layout projection passed.")
 
 
 def main():
@@ -26,4 +56,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--synthetic"]:
+        test_synthetic()
+    else:
+        main()

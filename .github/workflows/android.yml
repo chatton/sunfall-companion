@@ -7,6 +7,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      verify_books:
+        description: Run the full regression suite using the private test PDFs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +23,19 @@ concurrency:
 jobs:
   test:
     if: github.repository == 'chatton/sunfall-companion'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python3 -m pip install pypdf==6.5.0
+      - run: python3 tools/test_book_import.py --synthetic
+
+  book-tests:
+    if: github.repository == 'chatton/sunfall-companion' && github.ref_type == 'branch' && (github.event_name == 'push' || inputs.verify_books)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -36,6 +54,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.SUNFALL_S3_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.SUNFALL_S3_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: ${{ vars.SUNFALL_S3_REGION || 'us-east-1' }}
+          AWS_MAX_ATTEMPTS: '8'
         run: |
           if [[ "$S3_ENDPOINT" != https://* || "$BOOKS_URI" != s3://?* || -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" ]]; then
             echo "::error::Configure the Sunfall S3 repository variables and read-only access key secrets."
